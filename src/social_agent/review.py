@@ -110,7 +110,7 @@ def apply(
             if not post.before:
                 raise ReplyError("There is nothing to undo")
             # Not an edit: the old text may be the model's, so it never counts as typed
-            kept = {"cite": post.cite, "written": post.written, "approved": False}
+            kept = {"cite": post.cite, "written": _written(post), "approved": False}
             return Post(**post.before).model_copy(update=kept)
         case {"do": "cite", "where": "end" | "comment" | "none" as where}:
             if where == post.cite:
@@ -133,10 +133,14 @@ def apply(
 
 def changed_by_model(post: Post, ask: str, text: str) -> Post:
     """What the person asked for are their words. What the model wrote is not."""
-    old = split_draft(post.text)
-    new = [s for s in split_draft(text) if s not in old]
     asked = [own] if (own := _without_draft(post, ask)) else []
-    return _changed(post, text, typed=[*post.typed, *asked], written=[*post.written, *new])
+    return _changed(post, text, typed=[*post.typed, *asked])
+
+
+def _written(post: Post) -> list[str]:
+    """What the model wrote so far, with the text as it stands now."""
+    now = [s for s in split_draft(post.text) if s not in post.typed]
+    return list(dict.fromkeys([*post.written, *now]))
 
 
 def _of_model(post: Post) -> list[str]:
@@ -249,7 +253,8 @@ def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
 
 def _changed(post: Post, text: str, **more: Any) -> Post:
     before = post.model_dump(mode="json", exclude={"before"})
-    return post.model_copy(update={"text": text, "approved": False, "before": before, **more})
+    kept = {"before": before, "written": _written(post)}
+    return post.model_copy(update={"text": text, "approved": False, **kept, **more})
 
 
 def replace_sentence(text: str, index: int, new: str) -> str:

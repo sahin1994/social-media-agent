@@ -257,3 +257,13 @@ def test_what_the_model_wrote_is_remembered_after_undo():
     p = changed_by_model(post(), "Shorter", INVENTED)
     back = do(p, do="undo")
     assert do(back, do="edit", text=f"{TEXT} {INVENTED}").typed == []
+
+
+def test_a_removed_sentence_is_remembered_whoever_drafted_the_post():
+    p = post(text=f"Fixes come back. {INVENTED}")
+    p = do(p, do="edit", text="Fixes come back. I was there.")
+    p = do(p, do="edit", text=f"Fixes come back. I was there. {INVENTED}")
+    assert p.typed == ["I was there."]
+    p = do(p, do="edit", text="Fixes come back.")
+    assert INVENTED in p.written
+    assert "I was there." not in p.written

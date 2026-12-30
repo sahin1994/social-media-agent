@@ -34,8 +34,10 @@ The [design](design.md) says what the product does. This page says in what order
 
 ## 3. Web app
 
+**Built 2026-12-30** ([how it works and what the trial showed](web-app.md)). One point is open: nobody but the builder has tried it yet.
+
 - FastAPI sends live steps to a React app. One Python process serves both.
-- Screens: Questions, Draft and check, Publish, Agent activity, and first setup.
+- Screens: New post, Research, Questions, Draft and check, Publish, Agent activity and Settings. There is no separate first setup: the screens say what is missing and how to get it.
 - Editing a sentence clears its result. Approval belongs to one exact text.
 - The app accepts requests only from the same computer and its own pages.
 

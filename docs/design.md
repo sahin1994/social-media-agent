@@ -121,7 +121,7 @@ Each step saves: its name and type (AI model, search and reading, plain code, or
 
 - **Live view:** current step, text as it is written, pause, stop.
 - **Pause** takes effect after the current step. **Stop** cancels the current step. Both keep finished work.
-- **Run again from a step** makes a new run linked to the old one. The old run is kept.
+- **Run again from a step** makes a new run linked to the old one. The old run is kept. Not built yet.
 - **Why:** for fixed steps, code gives the reason. When a model made a choice, its reason is labeled "the model's own explanation", because it may not be the true cause.
 - **Failures are shown plainly,** for example "Google refused this search, used Yahoo".
 - **What left this computer** lists each site and the words sent.
@@ -155,7 +155,7 @@ All were tested on one Mac on 2026-12-30 unless marked. Scores are in [research]
 | Backend | Python, FastAPI, Pydantic | Used in earlier projects |
 | Data and text search | SQLite | Not tested here |
 | Web app | React, TypeScript, Vite, TanStack Query | Used in earlier projects |
-| Editor | Tiptap | Not tested |
+| Editor | A plain text field. Tiptap was planned, but the post is plain text, so it was not needed | Tested in part 3 |
 
 **Search rules**
 - At most 10 searches per post and 30 an hour, at least 5 seconds apart. Google began refusing after about 60 in 30 minutes.

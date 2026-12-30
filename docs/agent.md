@@ -1,6 +1,6 @@
 # The agent on the command line
 
-This is part 2 of the [build plan](build-plan.md): the whole way from an idea to an approved post, without a screen yet.
+This is part 2 of the [build plan](build-plan.md): the whole way from an idea to an approved post. The [web app](web-app.md) uses the same agent and the same posts.
 
 ## Start
 
@@ -16,6 +16,7 @@ The agent reads the pages, asks you two or three questions, writes a draft and c
 | Command | What it does |
 |---|---|
 | `new "IDEA"` | Starts a post. `--link` gives a page to read, `--mine` gives your own page or repo |
+| `app` | Opens the [web app](web-app.md) |
 | `continue [ID]` | Carries on, also after a crash or Ctrl+C |
 | `runs`, `show ID` | Lists posts, shows one |
 | `steps ID [NUMBER]` | Shows what the agent did, what it sent and where, or one step in full |
@@ -45,7 +46,7 @@ The model chooses what to do only at "Decide". There it can make at most 10 deci
 | Result | Meaning |
 |---|---|
 | Supported | A source says the same, and the quote is shown |
-| Your words | You said it, or you marked it as your guess |
+| Your words | You said or typed it, or you marked it as your guess. Correcting the spelling of a sentence the model wrote does not make it yours |
 | Doesn't match | A source says something else, or you never said it |
 | Not found | Every page that was tried could be read, and the parts that fit best do not say it |
 | Couldn't check | A page, a search or the model did not work, or the claim is of a kind the check cannot judge. `c` tries again |

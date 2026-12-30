@@ -513,8 +513,7 @@ class Agent:
             step.output = {**draft.model_dump(), "problems": problems}
         opening = draft.openings[0]
         text = f"{opening}\n\n{draft.body}"
-        written = split_draft(text)
-        post = Post(text=text, openings=draft.openings, opening=opening, written=written)
+        post = Post(text=text, openings=draft.openings, opening=opening)
         return {"problems": problems, "post": post.model_dump(mode="json")}
 
     def _list_claims(self, state: RunState) -> RunState:

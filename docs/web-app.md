@@ -1,0 +1,73 @@
+# The web app
+
+This is part 3 of the [build plan](build-plan.md): the same agent as [on the command line](agent.md), with screens. Both use the same posts, so you can start in one and carry on in the other.
+
+![Draft and check in the app](screens/app-draft.png)
+
+## Start
+
+You need [uv](https://docs.astral.sh/uv/), [Node](https://nodejs.org) 22 or newer to build the screens once, [Ollama](https://ollama.com) with the model `ornith:9b`, and Docker if you want web search.
+
+```bash
+ollama pull ornith:9b
+npm --prefix ui ci
+npm --prefix ui run build
+uv run social-agent app
+```
+
+The browser opens at `http://127.0.0.1:8060`. Another port: `--port 9000`. Web search is turned on under Settings. The first time, Docker downloads about 400 MB.
+
+## The screens
+
+| Screen | What you do there |
+|---|---|
+| New post | Write one sentence. Add pages to read, or your own pages and repos, if you like |
+| Research | Watch the agent search, read and take notes. Pause it, stop it, carry on |
+| Questions | Answer two or three questions. What you type is saved while you type |
+| Draft and check | See each claim in the color of its result, with the quote next to it. Settle what is open, edit, ask for a change, choose another opening, undo |
+| Publish | Read the whole text once more, choose where the sources stand, approve, copy. You post it on LinkedIn yourself |
+| Agent activity | Open every step: why it happened, what went in, what came out, how long it took, what was sent and where |
+| Settings | The model, web search, private names, light or night |
+
+![Agent activity in the app](screens/app-activity.png)
+
+## How it is built
+
+```mermaid
+flowchart LR
+    B[Browser: React] -->|reads and changes posts| S[FastAPI, only on this computer]
+    S -->|"something changed" and the text being written| B
+    S --> W[Worker: one thread for each running post] --> A[The agent]
+    S --> D[(SQLite)]
+    A --> D
+```
+
+- **One process.** The server also gives out the finished screens. There is no second service to run.
+- **Live steps are simple.** The server only says that something changed, and the page reads the post again the normal way. A lost connection can therefore never leave a wrong picture on the screen.
+- **A post is worked on once.** Each run holds a lock on a small file, so the app and the command line cannot work on the same post together. Two different posts can run at the same time.
+- **The page never decides.** Whether a text can be approved is decided in the same code as on the command line. The page also sends the text it is showing, and a decision about an older text is refused.
+- **The model's words stay the model's.** Sentences the model wrote are remembered. Putting one back by hand, correcting its spelling or quoting it in a request does not turn it into your words. Changing a number or another word does, because then you decided what it says.
+- **A change of one sentence is safe.** The model writes only that sentence, and code puts it in its place. When it was asked for the whole post, it once lost a sentence.
+
+## Safety
+
+- The server listens only on this computer and answers only to `127.0.0.1` and `localhost`.
+- Requests from other websites are refused, and the page may load nothing from the internet. The fonts come with the app.
+- Text from sources is shown as text. It cannot run code in the page.
+- There is no password. Anyone who can use your account on this computer can open the app.
+
+## Working on the screens
+
+Run `uv run social-agent app --no-browser` and, in a second window, `npm --prefix ui run dev`. Tests: `npm --prefix ui test` and `npm --prefix ui run check`.
+
+## What the trial showed
+
+Two posts were made in the app with `ornith:9b` and real web searches, on a Mac with an M5 Pro. The first went from the idea to the copied text, and the agent worked for a little over three minutes in all. The second was used to try stop, pause, carry on, edit and undo. Both were trials by the builder. Nobody who does not know the code has tried it yet.
+
+- The person's own sentence, word for word, was marked "You didn't say this", because the exact comparison looked only at sentences with "I" or "my". Now it looks at every sentence that was sorted as the person's own.
+- "Say it in simpler words" deleted the sentence. This led to the change described above. Five changes after it were all fine and took one to two seconds each.
+- The first draft was short and said the same thing twice at the start. A small model does that sometimes. Another opening or an edit repairs it.
+- The second draft was too long, repeated the first line, and said "a study by arxiv.org". Six of its fifteen sentences were marked as open. Some of these were true, such as "Instead, it forgot to answer in the right format", so expect to click "It is true" now and then.
+- The model also decides which sentences need no check at all. Once, when a sentence was moved to the end of the post, it was no longer checked. Sentences with a number, a name or a comparison are always checked, whatever the model says.
+
+An independent review by a second AI model found 20 problems, among them typed answers that were lost when another screen was opened. All but one small one were fixed, most of them with a test that failed before.
