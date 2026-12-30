@@ -63,3 +63,13 @@ def test_nothing_in_common_finds_nothing():
 def test_search_words_with_symbols_do_not_break_the_search():
     assert find_passages('C++ "failed" AND (NOT) 50%* NEAR', STUDY)
     assert find_passages("?!", STUDY) == []
+
+
+def test_full_leaves_out_what_the_clean_text_already_has():
+    # Reading the article a second time would only cost time
+    s = source(
+        "The study followed 1,214 runs. It was dull.",
+        full_text="Menu The study  followed 1,214 runs. It was dull. Released on January 26, 2023.",
+        paged=False,
+    )
+    assert [p.text for p in split_source(s, full=True)] == ["Released on January 26, 2023."]

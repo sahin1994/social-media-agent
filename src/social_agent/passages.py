@@ -25,19 +25,31 @@ class Passage(BaseModel):
 
 
 def split_source(source: Source, full: bool = False) -> list[Passage]:
-    """Passages of up to 1,000 characters. Neighbors share a sentence, so no fact is cut in two."""
-    if full:
-        pages = [(None, source.full_text)]
-    else:
-        pages = [(p.number, p.text) for p in source.pages]
+    """Passages of up to 1,000 characters. Neighbors share a sentence, so no fact is cut in two.
+
+    With `full`, the rest of the page: menus, dates and notes that the clean text leaves out.
+    """
+    pages = [(None, _rest(source))] if full else [(p.number, p.text) for p in source.pages]
     return [
         Passage(source_id=source.id, page=number, text=text)
         for number, page in pages
-        for text in _join(_sentences(page, by_line=number is None))
+        for text in _join(split_sentences(page, by_line=number is None))
     ]
 
 
-def _sentences(text: str, by_line: bool) -> list[str]:
+def _rest(source: Source) -> str:
+    rest = " ".join(source.full_text.split())
+    if rest:
+        for page in source.pages:
+            for sentence in split_sentences(page.text, by_line=True):
+                if len(sentence) > 10:
+                    rest = rest.replace(sentence, "\n")
+    # Single words left over from menus are of no use
+    lines = (line.strip() for line in rest.splitlines())
+    return "\n".join(x for x in lines if len(x.split()) > 2 or any(c.isdigit() for c in x))
+
+
+def split_sentences(text: str, by_line: bool = False) -> list[str]:
     # On a web page a new line is a new paragraph or table row. In a PDF it is only a line end.
     blocks = text.splitlines() if by_line else [text]
     found = []
