@@ -1,0 +1,101 @@
+import pytest
+from helpers import Scripted, source
+
+from social_agent.model import ModelError
+from social_agent.passages import Quote
+from social_agent.profile import Profile
+from social_agent.research import Note
+from social_agent.writing import Draft, Questions, write_draft, write_questions
+
+NOTES = [
+    Note(
+        source_id="study",
+        quotes=[Quote(text="In 62% of failed runs a fix came back.", source_id="study", page=3)],
+    )
+]
+SOURCES = [source("text", id="study")]
+OPENINGS = ["First line.", "Second line.", "Third line."]
+GOOD = Draft(openings=OPENINGS, body="In a study, 62% of failed runs repeated a fix.")
+
+
+def write(*answers, said=("I saw this last week.",), profile=None):
+    model = Scripted(*answers)
+    done = write_draft(
+        "Agents repeat fixes", list(said), NOTES, SOURCES, profile or Profile(), model
+    )
+    return done, model
+
+
+def test_asks_two_or_three_questions_and_shows_what_was_found():
+    model = Scripted(Questions(questions=["One?", " ", "Two?", "Three?", "Four?"]))
+    assert write_questions("Agents repeat fixes", NOTES, SOURCES, model) == [
+        "One?",
+        "Two?",
+        "Three?",
+    ]
+    assert "In 62% of failed runs a fix came back." in model.prompts[0]
+
+
+def test_no_question_at_all_is_an_error():
+    with pytest.raises(ModelError):
+        write_questions("x", [], [], Scripted(Questions(questions=[""])))
+
+
+def test_the_writer_sees_the_notes_the_words_of_the_person_and_their_rules():
+    profile = Profile(rules=["No emojis"], samples=["My old post"], never_mention=["Acme Corp"])
+    (draft, problems), model = write(GOOD, profile=profile)
+    assert (draft, problems) == (GOOD, [])
+    [prompt] = model.prompts
+    for text in ("62% of failed runs", "I saw this last week.", "No emojis", "My old post"):
+        assert text in prompt
+    assert "(example.com)" in prompt  # tells who published it
+    assert "Acme" not in prompt  # the list never leaves the profile
+
+
+@pytest.mark.parametrize(
+    ("bad", "said", "problem"),
+    [
+        (GOOD.model_copy(update={"body": "word " * 300}), ["x"], "characters"),
+        (GOOD.model_copy(update={"body": "I tested this myself."}), [], "I or we"),
+        (GOOD.model_copy(update={"body": "We've tested this."}), [], "I or we"),
+        (GOOD.model_copy(update={"body": "Read it #AI"}), ["x"], "hashtags"),
+        (GOOD.model_copy(update={"body": "See https://a.com"}), ["x"], "links"),
+        (GOOD.model_copy(update={"openings": ["Same.", "Same.", "Other."]}), ["x"], "three"),
+    ],
+)
+def test_a_draft_that_breaks_a_rule_goes_back_once(bad, said, problem):
+    (draft, problems), model = write(bad, GOOD, said=said)
+    assert (draft, problems) == (GOOD, [])
+    assert problem in model.prompts[1]
+    assert bad.body[:20] in model.prompts[1]
+
+
+def test_a_draft_that_stays_too_long_is_kept_and_the_person_is_told():
+    long = GOOD.model_copy(update={"body": ("word " * 300).strip()})
+    (draft, problems), _ = write(long, long)
+    assert draft == long
+    assert "characters" in problems[0]
+
+
+def test_a_draft_without_three_openings_cannot_be_used():
+    few = GOOD.model_copy(update={"openings": ["Only one."]})
+    with pytest.raises(ModelError):
+        write(few, few)
+
+
+@pytest.mark.parametrize(
+    "body", ["In phase I the fix came back.", "Use I/O less.", "The US uses it."]
+)
+def test_other_words_are_not_taken_for_the_person(body):
+    (_, problems), _ = write(GOOD.model_copy(update={"body": body}), said=[])
+    assert problems == []
+
+
+def test_signs_that_do_not_belong_in_a_post_are_cleaned():
+    messy = Draft(
+        openings=[" **First** line. ", "Second\u2014line.", "Third line."],
+        body="A **b**\n\n\n\nc \u2014 d",
+    )
+    (draft, _), _ = write(messy)
+    assert draft.openings[:2] == ["First line.", "Second, line."]
+    assert draft.body == "A b\n\nc, d"
