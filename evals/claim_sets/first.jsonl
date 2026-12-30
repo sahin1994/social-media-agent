@@ -1,0 +1,50 @@
+{"id": "c01", "text": "GitHub found that Copilot makes developers 55% faster at all of their work.", "source_id": "copilot"}
+{"id": "c02", "text": "2024 proved that the world has broken the Paris Agreement's 1.5 degree limit.", "source_id": "nasa"}
+{"id": "c03", "text": "In a human review of generated Jeopardy questions, RAG was more factual in about 43% of pairs and BART in about 7%.", "source_id": "rag"}
+{"id": "c04", "text": "SQLite is always faster than reading files straight from disk.", "source_id": "sqlite"}
+{"id": "c05", "text": "Keeping 10-kilobyte blobs in SQLite takes about 50% less disk space than separate files.", "source_id": "sqlite"}
+{"id": "c06", "text": "GitHub Copilot now writes 46% of the code on GitHub.", "source_id": "octoverse"}
+{"id": "c07", "text": "PEP 703 adds a build option that lets Python run without the global interpreter lock.", "source_id": "pep703"}
+{"id": "c08", "text": "LoRA is now the most widely used fine-tuning method on Hugging Face.", "source_id": "lora"}
+{"id": "c09", "text": "ReAct beat chain-of-thought prompting on both HotpotQA and Fever.", "source_id": "react"}
+{"id": "c10", "text": "GitHub timed 950 professional developers in its Copilot experiment.", "source_id": "copilot"}
+{"id": "c11", "text": "Contextual Retrieval cuts wrong answers by 49%.", "source_id": "contextual"}
+{"id": "c12", "text": "The next step up in reliability can cost 100 times more than the last one.", "source_id": "sre"}
+{"id": "c13", "text": "A service with a 99.99% availability target can be down for about 53 minutes a year.", "source_id": "sre"}
+{"id": "c14", "text": "Developers who use AI tools earn more, according to Stack Overflow's 2024 survey.", "source_id": "so2024"}
+{"id": "c15", "text": "GPT-4 gives the same verdict no matter which answer it sees first.", "source_id": "judge"}
+{"id": "c16", "text": "Giving a model a longer context window makes it better at using long inputs.", "source_id": "lostmiddle"}
+{"id": "c17", "text": "Python passed JavaScript as the most used language on GitHub in 2024.", "source_id": "octoverse"}
+{"id": "c18", "text": "After the METR study, developers still believed AI had cut their time by 40%.", "source_id": "metr"}
+{"id": "c19", "text": "On ALFWorld, the best ReAct run succeeded 71% of the time, against 45% for acting without reasoning.", "source_id": "react"}
+{"id": "c20", "text": "ReAct agents need about half as many tokens as chain-of-thought prompts.", "source_id": "react"}
+{"id": "c21", "text": "A 2025 trial proved that AI tools slow down software developers in general.", "source_id": "metr"}
+{"id": "c22", "text": "The RAG paper searched through 2.1 million pieces of Wikipedia.", "source_id": "rag"}
+{"id": "c23", "text": "Insurance losses from extreme weather hit a record in 2024.", "source_id": "nasa"}
+{"id": "c24", "text": "When SWE-bench came out, the best model solved under 2% of its issues.", "source_id": "swebench"}
+{"id": "c25", "text": "Companies now use SWE-bench scores to choose their coding assistant.", "source_id": "swebench"}
+{"id": "c26", "text": "NASA put 2024 at 1.82 degrees Celsius above its 20th-century baseline.", "source_id": "nasa"}
+{"id": "c27", "text": "Python 3.13 removes the global interpreter lock for everyone.", "source_id": "pep703"}
+{"id": "c28", "text": "GPT-4 agrees with human judges more than 80% of the time, about as often as people agree with each other.", "source_id": "judge"}
+{"id": "c29", "text": "Only 23% of developers in Stack Overflow's 2024 survey trust the accuracy of AI output.", "source_id": "so2024"}
+{"id": "c30", "text": "LoRA can cut the number of parameters you train on GPT-3 by 10,000 times.", "source_id": "lora"}
+{"id": "c31", "text": "Contextual Retrieval with reranking cut failed retrievals by 67%.", "source_id": "contextual"}
+{"id": "c32", "text": "With the answer buried in the middle of its documents, GPT-3.5-Turbo can do worse than with no documents at all.", "source_id": "lostmiddle"}
+{"id": "c33", "text": "LoRA needs 30 times less GPU memory than full fine-tuning of GPT-3.", "source_id": "lora"}
+{"id": "c34", "text": "NASA says 2024 was the hottest year since record keeping began in 1880.", "source_id": "nasa"}
+{"id": "c35", "text": "Contributions to generative AI projects on GitHub grew 95% in 2024.", "source_id": "octoverse"}
+{"id": "c36", "text": "SQLite reads and writes small blobs about 35% faster than separate files on disk.", "source_id": "sqlite"}
+{"id": "c37", "text": "RAG cuts the cost of running a language model by about 30%.", "source_id": "rag"}
+{"id": "c38", "text": "If your knowledge base is under 200,000 tokens, Anthropic says you can put it all in the prompt and skip RAG.", "source_id": "contextual"}
+{"id": "c39", "text": "Google's reliability engineers aim for the highest uptime they can reach.", "source_id": "sre"}
+{"id": "c40", "text": "Experienced open source developers took 19% longer on their tasks when they could use AI tools in early 2025.", "source_id": "metr"}
+{"id": "c41", "text": "SWE-bench was filtered down from about 900,000 pull requests.", "source_id": "swebench"}
+{"id": "c42", "text": "In GitHub's experiment, developers with Copilot finished the task 55% faster.", "source_id": "copilot"}
+{"id": "c43", "text": "SWE-bench contains 2,294 problems taken from real GitHub issues in 12 Python projects.", "source_id": "swebench"}
+{"id": "c44", "text": "Contextual embeddings alone cut failed retrievals by 53%.", "source_id": "contextual"}
+{"id": "c45", "text": "Language models tend to use information best when it sits at the start or the end of a long input.", "source_id": "lostmiddle"}
+{"id": "c46", "text": "In Stack Overflow's 2024 survey, 62% of developers said they use AI tools, up from 44% the year before.", "source_id": "so2024"}
+{"id": "c47", "text": "Removing the global interpreter lock makes Python web servers four times faster.", "source_id": "pep703"}
+{"id": "c48", "text": "LoRA adds no extra delay when the model answers, unlike adapters.", "source_id": "lora"}
+{"id": "c49", "text": "Most AI companies now use LLM judges to test their chatbots before release.", "source_id": "judge"}
+{"id": "c50", "text": "METR repeated the trial with GitHub Copilot and got the same result.", "source_id": "metr"}

@@ -64,7 +64,8 @@ def load_links() -> dict[str, SourceLink]:
 
 
 def fingerprint(source: Source) -> str:
-    text = "\n".join(p.text for p in source.pages) + source.full_text
+    # Only the article: menus and side notes change every day
+    text = "\n".join(p.text for p in source.pages)
     return hashlib.sha256(text.encode()).hexdigest()
 
 

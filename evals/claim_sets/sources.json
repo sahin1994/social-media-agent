@@ -1,0 +1,92 @@
+[
+ {
+  "id": "contextual",
+  "title": "Anthropic: Contextual Retrieval",
+  "url": "https://www.anthropic.com/news/contextual-retrieval",
+  "fingerprint": "a8937b79617560653f49dbbff9cc6b552e76131750b0e0bc3c68c62fbcb84d97"
+ },
+ {
+  "id": "copilot",
+  "title": "GitHub: Quantifying GitHub Copilot's impact on developer productivity and happiness",
+  "url": "https://github.blog/news-insights/research/research-quantifying-github-copilots-impact-on-developer-productivity-and-happiness/",
+  "fingerprint": "304bf4eb0de2a059a3f886fe5d58a20300a68561cf3ab1481708e3bc8b421cf3"
+ },
+ {
+  "id": "judge",
+  "title": "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+  "url": "https://arxiv.org/pdf/2306.05685v4",
+  "fingerprint": "da783313a26cebd14fe5e6851422d23b0927f9bb789116448b6a363c14e71b22"
+ },
+ {
+  "id": "lora",
+  "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+  "url": "https://arxiv.org/pdf/2106.09685v2",
+  "fingerprint": "4a339516181296d9fe722255535534e5a1b3e5e36fef0f138ad9612a9aacdf13"
+ },
+ {
+  "id": "lostmiddle",
+  "title": "Lost in the Middle: How Language Models Use Long Contexts",
+  "url": "https://arxiv.org/pdf/2307.03172v3",
+  "fingerprint": "8eacbbc905a31d4c9ff54a6be5b1bcb3ac4b020c23deba2b68a2110d263c7920"
+ },
+ {
+  "id": "metr",
+  "title": "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity",
+  "url": "https://arxiv.org/pdf/2507.09089v2",
+  "fingerprint": "bd92eebfe809bba48db9652e9ecb475f71eaacbfeabc89cd24139ea4d327b7cf"
+ },
+ {
+  "id": "nasa",
+  "title": "NASA: 2024 warmest year on record",
+  "url": "https://www.nasa.gov/news-release/temperatures-rising-nasa-confirms-2024-warmest-year-on-record/",
+  "fingerprint": "a876b983f5c63225f1ec964c991bcb11f3a667d2cc612fc6619121d8e3d32c9b"
+ },
+ {
+  "id": "octoverse",
+  "title": "GitHub Octoverse 2024",
+  "url": "https://github.blog/news-insights/octoverse/octoverse-2024/",
+  "fingerprint": "473b64eb5452f9838b251dbe1396e94944155609212b7287a7a726a823d925ef"
+ },
+ {
+  "id": "pep703",
+  "title": "PEP 703: Making the Global Interpreter Lock Optional in CPython",
+  "url": "https://peps.python.org/pep-0703/",
+  "fingerprint": "5999a6a1ca7f2c66e6fb685510f380991c1a579973c934934bb0105ca3ae99ff"
+ },
+ {
+  "id": "rag",
+  "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+  "url": "https://arxiv.org/pdf/2005.11401v4",
+  "fingerprint": "a58432504cd75df1ff77a12cd7a36b5a7874d239ebf7fd36570816e3654ba6ac"
+ },
+ {
+  "id": "react",
+  "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+  "url": "https://arxiv.org/pdf/2210.03629v3",
+  "fingerprint": "4f2b46555675055a68bb59393cd6e4e7235deeffa8869509613de445c8f9f4a9"
+ },
+ {
+  "id": "so2024",
+  "title": "Stack Overflow Developer Survey 2024: AI",
+  "url": "https://survey.stackoverflow.co/2024/ai",
+  "fingerprint": "2f3a4099b47cc47f7dc3d2f3bac21aaa5af92d82a797a19b445a24ac19cb101f"
+ },
+ {
+  "id": "sqlite",
+  "title": "SQLite: 35% Faster Than The Filesystem",
+  "url": "https://www.sqlite.org/fasterthanfs.html",
+  "fingerprint": "5705a8a43b8d99c330628d5e9519be24cbd69639419d32583da9dfe8a41b976c"
+ },
+ {
+  "id": "sre",
+  "title": "Google SRE book: Embracing Risk",
+  "url": "https://sre.google/sre-book/embracing-risk/",
+  "fingerprint": "30fa2154910bfb7eac64382c00bc8807c0fbe9354d49ad592a1fa1d41f0223a7"
+ },
+ {
+  "id": "swebench",
+  "title": "SWE-bench: Can Language Models Resolve Real-World GitHub Issues?",
+  "url": "https://arxiv.org/pdf/2310.06770v3",
+  "fingerprint": "086a870a9f40cfeba61a29554dffc0b0c48192bf1459f810891c71d251c053af"
+ }
+]
