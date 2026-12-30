@@ -49,6 +49,7 @@ Builds the claim checker and tests it on 50 claims marked by a person. The check
 
 ## 5. Direct LinkedIn posting
 
+- First, try LinkedIn's setup by hand: whether a personal app needs its own LinkedIn Page, and whether it accepts a return address on the person's own computer ([notes](research/linkedin-posting.md)).
 - Connecting a developer app, keychain storage, and a warning before access ends.
 - The same approval can never be posted twice. An unclear reply is never retried.
 

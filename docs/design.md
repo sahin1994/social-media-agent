@@ -194,7 +194,7 @@ A post is in one of these states: researching, waiting for answers, writing, in 
 ## 11. Publishing
 
 - **Without a key:** "Copy and open LinkedIn". The person then confirms "I posted it".
-- **With a key:** the person creates their own free LinkedIn developer app and connects it. Access is expected to last about 60 days, and the app warns a week before it ends. LinkedIn's documentation gives 60 days. Longer access is only for apps LinkedIn approves for it. The builder checks the current rules during step 1, because they affect what users must set up.
+- **With a key:** the person creates their own free LinkedIn developer app and connects it. Access lasts 60 days, and the app warns a week before it ends. Longer access is only for apps LinkedIn approves for it. The setup also asks for a LinkedIn Page, a logo and a privacy policy address, so copying stays the main way ([what LinkedIn asks for](research/linkedin-posting.md)).
 - The publish function needs a saved approval for that exact text, and it refuses to post the same approval twice. If LinkedIn's reply is unclear, the app asks the person to check their profile and does not retry.
 - Keys are kept in the system keychain. If there is none, they are kept only until the app closes.
 
