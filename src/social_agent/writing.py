@@ -260,12 +260,18 @@ def _plain(text: str) -> str:
     return re.sub(r"\n\s*\n\s*", "\n\n", text).strip()
 
 
+def work_of(title: str) -> str:
+    """The same for "[2506.02153] Small models" and "Small Models - arXiv.org"."""
+    title = re.sub(r"^\[\d{4}\.\d{4,5}\]\s*|\s+[-|\u2013]\s+[\w-]+\.\w{2,}$", "", title.strip())
+    return " ".join(title.lower().split())
+
+
 def _facts(notes: Sequence[Note], sources: Sequence[Source]) -> str:
     # A study and the page about it often have the same title. Shown as two sources,
     # the model writes about two studies.
     works: dict[str, list[Source]] = {}
     for source in sources:
-        works.setdefault(" ".join(source.title.lower().split()), []).append(source)
+        works.setdefault(work_of(source.title), []).append(source)
     boxes = []
     for same in works.values():
         ids = {s.id for s in same}

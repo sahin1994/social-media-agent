@@ -164,3 +164,11 @@ def test_ctrl_c_anywhere_ends_without_a_traceback(person, monkeypatch):
 
     monkeypatch.setattr(cli.searxng, "start", stop)
     assert person("search", "start")[0] == 130
+
+
+def test_an_answer_the_browser_left_empty_is_asked_again(person, build):  # noqa: F811
+    person(*START)
+    build(Brain()).store.keep_answers("1", ["", "It hurts."])
+    _, shown = person("continue", typed=["I saw it last week."])
+    assert "It hurts." in shown
+    assert build(Brain()).look("1")["answers"] == ["I saw it last week.", "It hurts."]

@@ -6,8 +6,9 @@ from threading import Lock, Thread
 from typing import Any
 
 from social_agent.graph import Agent, Stopped
+from social_agent.profile import Profile
 from social_agent.review import ReplyError
-from social_agent.store import Busy
+from social_agent.store import Busy, NoRun
 
 QUICK = 0.4  # seconds. Most decisions of the person are done by then
 
@@ -23,16 +24,24 @@ class Worker:
             if run_id in self._jobs:
                 raise Busy("The agent is working on this post now")
             agent = self._build()
-            thread = Thread(target=self._work, args=(run_id, agent, reply), daemon=True)
+            refused: list[Exception] = []
+            job = (run_id, agent, reply, refused)
+            thread = Thread(target=self._work, args=job, daemon=True)
             self._jobs[run_id] = agent, thread
             thread.start()
         thread.join(wait)
+        if refused:
+            raise refused[0]
 
-    def _work(self, run_id: str, agent: Agent, reply: dict[str, Any] | None) -> None:
+    def _work(
+        self, run_id: str, agent: Agent, reply: dict[str, Any] | None, refused: list[Exception]
+    ) -> None:
         try:
             agent.go_on(run_id, reply)
-        except (Stopped, ReplyError, Busy, KeyError):
-            pass  # the reason is saved in the run, or another window was faster
+        except Stopped:
+            pass  # the reason is saved in the run
+        except (ReplyError, Busy, NoRun) as e:
+            refused.append(e)  # another window was faster
         except Exception as e:
             logging.getLogger(__name__).exception("Run %s ended with an error", run_id)
             state = agent.store.run(run_id).state
@@ -49,6 +58,11 @@ class Worker:
         """What the model is writing now."""
         job = self._jobs.get(run_id)
         return job[0].live if job else ""
+
+    def use(self, profile: Profile) -> None:
+        """A new private name counts at once, also for runs that are working."""
+        for agent, _ in list(self._jobs.values()):
+            agent.profile = profile
 
     def pause(self, run_id: str) -> None:
         self._agent(run_id).pause()

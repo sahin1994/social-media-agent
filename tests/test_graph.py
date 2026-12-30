@@ -6,7 +6,7 @@ import pytest
 
 from social_agent.check import Finding, Findings
 from social_agent.claims import Kinds, Labeled
-from social_agent.graph import Agent, Stopped
+from social_agent.graph import Agent, Stopped, _links
 from social_agent.model import ModelError, ModelUnavailable
 from social_agent.own_words import Compared
 from social_agent.profile import Profile
@@ -498,7 +498,7 @@ def test_a_change_the_model_cannot_make_leaves_the_text(build):
     brain.changed = broken
     data = agent.go_on(run, {"do": "change", "ask": "Make it shorter"}).data
     assert data["text"] == before["text"]
-    assert "did not answer" in data["problems"][0]
+    assert "did not answer" in data["not_changed"]
 
 
 @pytest.mark.parametrize(
@@ -510,3 +510,42 @@ def test_a_change_that_makes_no_sense_is_refused(build, reply):
     agent.go_on(run, ANSWERS)
     with pytest.raises(ReplyError):
         agent.go_on(run, {"do": "change", **reply})
+
+
+def test_a_removed_sentence_of_the_model_stays_the_models(build):
+    invented = "I tested it on forty repos."
+    agent = build(Brain(body=f"I saw it last week. {invented}\n\n{FACT}"))
+    run, _ = agent.start("Agents", [STUDY])
+    data = agent.go_on(run, ANSWERS).data
+    number = [c["text"] for c in data["claims"]].index(invented) + 1
+    left = agent.go_on(run, {"do": "settle", "claim": number, "how": "remove"}).data["text"]
+    data = agent.go_on(run, {"do": "edit", "text": f"{left} {invented}"}).data
+    assert data["typed"] == []
+
+
+def test_a_source_that_is_there_already_is_not_added_twice(build):
+    agent = build(Brain())
+    run, _ = agent.start("Agents", [STUDY])
+    with pytest.raises(ReplyError, match="already"):
+        agent.go_on(run, {"links": [STUDY]})
+
+
+def test_a_change_that_failed_is_told_apart_from_the_notes_and_forgotten_later(build):
+    brain = Brain()
+    agent = build(brain)
+    run, _ = agent.start("Agents", [STUDY])
+    before = agent.go_on(run, ANSWERS).data
+    brain.changed = lambda _: Changed(text=before["text"])
+    data = agent.go_on(run, {"do": "change", "ask": "Shorter"}).data
+    assert "changed nothing" in data["not_changed"]
+    assert data["problems"] == before["problems"]
+    assert agent.go_on(run, {"do": "cite", "where": "none"}).data["not_changed"] == ""
+
+
+def test_the_same_study_on_one_site_is_listed_once():
+    pages = [
+        {"title": "Small Models - arXiv.org", "url": "https://arxiv.org/pdf/1"},
+        {"title": "[2506.02153] Small models", "url": "https://arxiv.org/abs/1"},
+        {"title": "Small models", "url": "https://example.com/1"},
+    ]
+    assert [p["url"] for p in _links(pages)] == [pages[0]["url"], pages[2]["url"]]

@@ -248,3 +248,16 @@ def test_the_search_service_is_reachable_only_from_this_computer(tmp_path, monke
     searxng.start(tmp_path)
     assert "127.0.0.1:8890:8080" in commands[-1]
     assert "{secret}" not in (tmp_path / "searxng" / "settings.yml").read_text()
+
+
+def test_a_name_that_becomes_private_while_a_search_waits_is_not_sent(tmp_path):
+    engine = Engine("Google")
+
+    def sleep(_):
+        search.private_names = ["Acme"]
+
+    search = Search(Store(tmp_path / "a.db"), [engine], clock=lambda: 100.0, sleep=sleep)
+    search.run("1", "first words", 10)
+    with pytest.raises(PrivateName):
+        search.run("1", "acme repeats fixes", 10)
+    assert len(engine.asked) == 1

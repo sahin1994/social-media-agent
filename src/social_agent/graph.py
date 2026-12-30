@@ -47,7 +47,7 @@ from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
 from social_agent.store import SavedStep, State, Store
 from social_agent.web import SourceBlocked, check_address
-from social_agent.writing import change_text, write_draft, write_questions
+from social_agent.writing import change_text, work_of, write_draft, write_questions
 
 # LangGraph brings a service that can send every prompt to a company. It stays off, even if
 # the computer has it switched on for other programs.
@@ -111,6 +111,7 @@ class RunState(TypedDict, total=False):
     post: dict
     failed: bool
     change: dict | None  # what the person asked for in the draft
+    not_changed: str  # why the last change could not be made
 
 
 class Agent:
@@ -262,6 +263,8 @@ class Agent:
             _check_links(links, MAX_SOURCES - len(state.get("kept", [])))
             if not links:
                 raise ReplyError("Give the address of a page")
+            if {_page(u)["id"] for u in links} & {p["id"] for p in state.get("kept", [])}:
+                raise ReplyError("The agent has read this page already")
         elif waiting.kind == "answers":
             answers = reply.get("answers")
             if not isinstance(answers, list) or not all(isinstance(a, str) for a in answers):
@@ -360,7 +363,7 @@ class Agent:
             elif page["id"] not in saved:
                 step.sent(_site(page["url"]), page["url"])
                 new.append(page)
-        read = read_all([(p["id"], p["title"], p["url"]) for p in new], self._web)
+        read = read_all([(p["id"], p["title"], p["url"]) for p in new], self._web, self._stop_now)
         for page, source in zip(new, read, strict=True):
             if isinstance(source, SourceBlocked):
                 problems.append(f"{_site(page['url'])}: {source.reason}")
@@ -510,7 +513,8 @@ class Agent:
             step.output = {**draft.model_dump(), "problems": problems}
         opening = draft.openings[0]
         text = f"{opening}\n\n{draft.body}"
-        post = Post(text=text, openings=draft.openings, opening=opening)
+        written = split_draft(text)
+        post = Post(text=text, openings=draft.openings, opening=opening, written=written)
         return {"problems": problems, "post": post.model_dump(mode="json")}
 
     def _list_claims(self, state: RunState) -> RunState:
@@ -585,12 +589,12 @@ class Agent:
         with self._step(state, "Your decision", "waiting for you", "", reply):
             new = self._apply(state, reply)
         if reply["do"] == "change":
-            return {"change": reply}
+            return {"change": reply, "not_changed": ""}
         if new.approved and not post.approved:
             self.store.approve(state["run_id"], final_text(new, self._cited(state, new)))
         elif post.approved and not new.approved:
             self.store.cancel_approval(state["run_id"])
-        return {"post": new.model_dump(mode="json")}
+        return {"post": new.model_dump(mode="json"), "not_changed": ""}
 
     def _change_draft(self, state: RunState) -> RunState:
         post, change = Post(**state["post"]), state["change"] or {}
@@ -610,12 +614,13 @@ class Agent:
             except ModelError as e:
                 problem = f"The change could not be made: {e}"
                 step.output = {"problem": problem}
-                return {"change": None, "problems": [problem]}
+                return {"change": None, "not_changed": problem}
             step.output = {"text": text, "problems": problems}
         if sentence:
             text = replace_sentence(post.text, number - 1, text)
         if text == post.text:
-            return {"change": None, "problems": ["The model changed nothing. Say it differently"]}
+            problem = "The model changed nothing. Say it differently"
+            return {"change": None, "not_changed": problem}
         new = changed_by_model(post, change["ask"], text)
         if post.approved:
             self.store.cancel_approval(state["run_id"])
@@ -640,11 +645,12 @@ class Agent:
         """Everything a screen needs."""
         cited, private = self._cited(state, post), self.profile.never_mention
         return {
-            **post.model_dump(mode="json", exclude={"before"}),
+            **post.model_dump(mode="json", exclude={"before", "written"}),
             "can_undo": post.before is not None,
             "final": final_text(post, cited),
             "comment": sources_text(cited) if post.cite == "comment" and cited else "",
             "problems": state.get("problems", []),
+            "not_changed": state.get("not_changed", ""),
             "open": [i for i, c in enumerate(post.claims, 1) if c.open],
             "names": names_left(post, private, cited),
             "why_not": why_not(post, private, cited),
@@ -712,4 +718,6 @@ def _site(url: str) -> str:
 
 
 def _links(pages: Sequence[Page]) -> list[dict[str, str]]:
-    return [{"title": p["title"], "url": p["url"]} for p in pages]
+    """For readers. Two addresses of one study on the same site are shown as one."""
+    once = {(_site(p["url"]), work_of(p["title"])): p for p in reversed(pages)}
+    return [{"title": p["title"], "url": p["url"]} for p in pages if p in once.values()]

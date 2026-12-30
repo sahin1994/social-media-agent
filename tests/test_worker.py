@@ -5,6 +5,7 @@ import threading
 import pytest
 from test_graph import ANSWERS, STUDY, Brain, build  # noqa: F401
 
+from social_agent.profile import Profile
 from social_agent.store import Busy
 from social_agent.worker import Worker
 
@@ -91,3 +92,17 @@ def test_an_error_nobody_expected_is_kept_in_the_run(build, caplog):  # noqa: F8
     seen = reader.look(run)
     assert seen["doing"] == "stopped"
     assert "division by zero" in seen["run"]["note"]
+
+
+def test_a_reply_that_came_too_late_is_told(build):  # noqa: F811
+    reader = build(Brain())
+    run, _ = reader.start("Agents", [STUDY])
+    worker = Worker(lambda: build(Brain()))
+    with reader.store.hold(run), pytest.raises(Busy):
+        worker.run(run, ANSWERS)
+
+
+def test_a_new_private_name_reaches_a_run_that_is_working(slow):
+    worker, _, run, _ = slow
+    worker.use(Profile(never_mention=["Acme"]))
+    assert worker._agent(run).profile.never_mention == ["Acme"]

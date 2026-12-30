@@ -75,6 +75,10 @@ class Search:
         with self._one_at_a_time:
             return self._run(run_id, query[:MAX_WORDS], limit, sent)
 
+    @property
+    def engine_names(self) -> list[str]:
+        return [e.name for e in self._engines]
+
     def _run(self, run_id: str, query: str, limit: int, sent: Callable[[str, str], None]) -> Found:
         now, key = self._clock(), query.lower()
         if saved := self._store.saved_search(key, now - KEEP_SECONDS):
@@ -93,6 +97,8 @@ class Search:
             resting = []
         problems = [self._refused[e.name][1] for e in resting]
         for engine in ready:
+            if names := find_names(query, self.private_names):  # added while it waited
+                raise PrivateName(names)
             sent(engine.site, query)
             try:
                 results = engine.search(query)

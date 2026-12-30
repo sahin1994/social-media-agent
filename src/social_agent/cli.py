@@ -191,7 +191,9 @@ def _app(chosen: argparse.Namespace) -> None:
         if not chosen.no_browser:
             Timer(1, webbrowser.open, [address]).start()
         settings = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=2)
-        uvicorn.Server(settings).run(sockets=[door])
+        server = uvicorn.Server(settings)
+        app.state.is_closing = lambda: server.should_exit
+        server.run(sockets=[door])
 
 
 def _profile(_: argparse.Namespace) -> None:
@@ -236,14 +238,16 @@ def _talk(agent: Agent, run_id: str, waiting: Waiting | None) -> None:
 
 def _answers(store: Store, run_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
     print("\nYour turn. Press Enter to skip a question.")
-    answers = store.kept_answers(run_id)
-    for question, answer in zip(data["questions"], answers, strict=False):
-        print(f"\n{question}\n> {answer}")
-    for question in data["questions"][len(answers) :]:
+    questions = data["questions"]
+    answers = [*store.kept_answers(run_id), *([""] * len(questions))][: len(questions)]
+    for i, question in enumerate(questions):
+        if answers[i].strip():
+            print(f"\n{question}\n> {answers[i]}")
+            continue
         answer = _ask(f"\n{question}\n> ")
         if answer is None:
             return None
-        answers.append(answer)
+        answers[i] = answer
         store.keep_answers(run_id, answers)
     return {"answers": answers}
 
@@ -340,6 +344,8 @@ def show_post(data: dict[str, Any]) -> None:
             print(f"  {number}  {opening}")
     for problem in data["problems"]:
         print(f"\nNote about the draft: {problem}")
+    if data["not_changed"]:
+        print(f"\n{data['not_changed']}")
     if data["approved"]:
         print("\nApproved. This is the text to copy. Any change needs a new approval.")
         print(f"\n{data['final']}")

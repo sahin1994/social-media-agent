@@ -153,3 +153,20 @@ def test_it_may_not_finish_before_it_looked_or_search_when_none_is_left():
     assert Status(idea="x", searched=["a"]).problem_with(finish) == ""
     search = Action(why="", tool="search_web", query="new")
     assert "No search" in Status(idea="x").problem_with(search)
+
+
+def test_a_stop_holds_back_the_pages_that_still_wait():
+    asked = []
+
+    def page(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, text="Some text. " * 50, headers={"content-type": "text/plain"})
+
+    def before():
+        if asked:
+            raise RuntimeError("You stopped it")
+
+    pages = [(f"s{i}", "", f"https://example.com/{i}") for i in range(12)]
+    with pytest.raises(RuntimeError):
+        read_all(pages, open_client(httpx.MockTransport(page)), before)
+    assert len(asked) < len(pages)

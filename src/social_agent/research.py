@@ -1,6 +1,6 @@
 """Find sources: decide what to do next, open pages, and note the sentences that matter."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar, Literal
 from urllib.parse import urlsplit
@@ -164,11 +164,17 @@ def decide(status: Status, model: Model) -> Action:
 
 
 def read_all(
-    pages: Iterable[tuple[str, str, str]], client: httpx.Client
+    pages: Iterable[tuple[str, str, str]],
+    client: httpx.Client,
+    before_each: Callable[[], None] = lambda: None,
 ) -> list[Source | SourceBlocked]:
-    """Each page is (id, title, address). All are fetched at once, and the order stays."""
+    """Each page is (id, title, address). Several are fetched at once, and the order stays.
+
+    An error of `before_each` ends it, so that a stop holds back the pages that still wait.
+    """
 
     def read(page: tuple[str, str, str]) -> Source | SourceBlocked:
+        before_each()
         try:
             return read_source(*page, client)
         except SourceBlocked as e:

@@ -1,7 +1,8 @@
 """What a person can do with a finished draft: edit it, settle its claims, approve it."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from difflib import get_close_matches
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -26,6 +27,7 @@ class Post(BaseModel):
     opening: str = ""  # the one the text starts with
     claims: list[Claim] = []
     typed: list[str] = []  # sentences the person wrote into the draft
+    written: list[str] = []  # sentences the model wrote, also those that are gone
     allowed: list[str] = []  # private names the person allowed for this post
     approved: bool = False
     cite: Literal["end", "comment", "none"] = "end"  # where the sources are shown
@@ -85,7 +87,7 @@ def apply(
                 raise ReplyError("The post would be empty")
             if text.strip() == post.text:
                 return post
-            return _changed(post, text.strip(), typed=[*post.typed, *_typed(post.text, text)])
+            return _changed(post, text.strip(), typed=[*post.typed, *_typed(post, text)])
         case {"do": "check_again"}:
             claims = [
                 c.model_copy(update={"result": None})
@@ -108,7 +110,8 @@ def apply(
             if not post.before:
                 raise ReplyError("There is nothing to undo")
             # Not an edit: the old text may be the model's, so it never counts as typed
-            return Post(**post.before).model_copy(update={"cite": post.cite, "approved": False})
+            kept = {"cite": post.cite, "written": post.written, "approved": False}
+            return Post(**post.before).model_copy(update=kept)
         case {"do": "cite", "where": "end" | "comment" | "none" as where}:
             if where == post.cite:
                 return post
@@ -130,14 +133,44 @@ def apply(
 
 def changed_by_model(post: Post, ask: str, text: str) -> Post:
     """What the person asked for are their words. What the model wrote is not."""
-    return _changed(post, text, typed=[*post.typed, ask.strip()])
+    old = split_draft(post.text)
+    new = [s for s in split_draft(text) if s not in old]
+    asked = [own] if (own := _without_draft(post, ask)) else []
+    return _changed(post, text, typed=[*post.typed, *asked], written=[*post.written, *new])
 
 
-def _typed(old: str, new: str) -> list[str]:
-    """Sentences with a word of the person. Correcting a comma does not make a sentence theirs."""
-    before, after = split_draft(old), split_draft(new)
+def _of_model(post: Post) -> list[str]:
+    """Sentences that do not become the person's by being typed or quoted again."""
+    openings = [s for opening in post.openings for s in split_draft(opening)]
+    return [*split_draft(post.text), *post.written, *openings]
+
+
+def _without_draft(post: Post, ask: str) -> str:
+    """Who says "take this out" and quotes a sentence did not say that sentence."""
+    for sentence in sorted(_of_model(post), key=len, reverse=True):
+        if len(_words(sentence)) > 2:
+            quoted = rf"\b{re.escape(sentence.strip(' .!?'))}(?!\w)"
+            ask = re.sub(quoted, " ", ask, flags=re.IGNORECASE)
+    return " ".join(ask.split())
+
+
+def _typed(post: Post, new: str) -> list[str]:
+    """Sentences with a word of the person. Correcting a comma or the spelling, or putting
+    back a sentence of the model, does not make it theirs."""
+    before, after = split_draft(post.text), split_draft(new)
     replaced = {w for p in before if p not in after for w in _words(p)}
-    return [p for p in after if p not in before and set(_words(p)) - replaced]
+    others = [replaced, *(set(_words(s)) for s in _of_model(post))]
+    return [
+        p for p in after if p not in before and all(_new_words(_words(p), old) for old in others)
+    ]
+
+
+def _new_words(words: Sequence[str], old: Collection[str]) -> list[str]:
+    """Another number is always new. Another spelling of an old word is not."""
+    return [
+        w for w in words
+        if w not in old and (not w.isalpha() or not get_close_matches(w, old, 1, 0.8))
+    ]  # fmt: skip
 
 
 def _words(text: str) -> list[str]:

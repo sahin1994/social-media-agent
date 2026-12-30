@@ -263,3 +263,30 @@ def test_every_address_of_the_screens_gives_the_page(kit, tmp_path):
 def test_without_the_built_screens_the_page_says_what_to_do(kit, tmp_path):
     with TestClient(create_app(kit, 8040, tmp_path / "none"), base_url=HOME) as web:
         assert "npm" in web.get("/").text
+
+
+def test_a_new_private_name_counts_for_the_searches_of_a_running_post(web, kit):
+    web.put("/api/names", json={"names": ["Acme"]})
+    assert kit.search.private_names == ["Acme"]
+
+
+def test_a_step_that_was_cut_off_does_not_look_alive(web, kit):
+    id, _ = start(web)
+    number = kit.store.start_step(id, "Decide what to do", "AI model", "", None)
+    last = web.get(f"/api/posts/{id}/steps").json()[-1]
+    assert (last["number"], last["ended"]) == (number, last["started"])
+    assert "cut off" in last["error"]
+    assert "cut off" in web.get(f"/api/posts/{id}/steps/{number}").json()["error"]
+
+
+def test_the_last_event_comes_when_the_app_is_closed(kit):
+    app = create_app(kit, 8040)
+    with TestClient(app, base_url=HOME) as client:
+        id, _ = start(client)
+        app.state.is_closing = lambda: True
+        with kit.store.hold(id), client.stream("GET", f"/api/posts/{id}/live") as events:
+            assert len([x for x in events.iter_lines() if x]) == 1
+
+
+def test_status_names_the_search_engines(web):
+    assert web.get("/api/status").json()["search"]["engines"] == []

@@ -3,7 +3,15 @@ import pytest
 from social_agent.check import Verdict
 from social_agent.claims import Claim, split_draft, with_context
 from social_agent.passages import Quote
-from social_agent.review import Post, ReplyError, apply, final_text, sources_text, why_not
+from social_agent.review import (
+    Post,
+    ReplyError,
+    apply,
+    changed_by_model,
+    final_text,
+    sources_text,
+    why_not,
+)
 
 TEXT = "Fixes come back. It hurts.\n\nIn a study, 62% failed. Ask me."
 QUOTE = Quote(text="62% of failed runs repeated a fix.", source_id="s1", page=3)
@@ -213,3 +221,39 @@ def test_undo_never_makes_the_words_of_the_model_the_persons_own():
 def test_undo_never_brings_back_an_approval():
     p = do(post(), do="approve")
     assert not do(do(p, do="edit", text="New."), do="undo").approved
+
+
+INVENTED = "I tested it on fourty repos."
+
+
+@pytest.mark.parametrize(
+    ("new", "typed"),
+    [
+        ("I tested it on forty repos.", []),
+        ("I tested it on 12 repos.", ["I tested it on 12 repos."]),
+    ],
+)
+def test_only_a_corrected_spelling_does_not_make_a_sentence_theirs(new, typed):
+    p = post(text=f"Fixes come back. {INVENTED}")
+    assert do(p, do="edit", text=f"Fixes come back. {new}").typed == typed
+
+
+def test_a_sentence_of_the_model_that_is_put_back_by_hand_is_not_theirs():
+    p = post(written=[INVENTED])
+    assert do(p, do="edit", text=f"{TEXT} {INVENTED}").typed == []
+    assert do(p, do="edit", text=f"{TEXT} Another start.").typed == []
+    assert do(p, do="edit", text=f"{TEXT} I was there.").typed == ["I was there."]
+
+
+def test_a_request_that_repeats_a_sentence_of_the_draft_does_not_make_it_theirs():
+    p = post(text=f"Fixes come back. {INVENTED}")
+    ask = f'I never said "{INVENTED}" {INVENTED} It was in May.'
+    typed = changed_by_model(p, ask, "Fixes come back.").typed
+    assert "fourty" not in " ".join(typed)
+    assert "It was in May." in " ".join(typed)
+
+
+def test_what_the_model_wrote_is_remembered_after_undo():
+    p = changed_by_model(post(), "Shorter", INVENTED)
+    back = do(p, do="undo")
+    assert do(back, do="edit", text=f"{TEXT} {INVENTED}").typed == []

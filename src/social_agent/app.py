@@ -24,7 +24,7 @@ from social_agent.graph import Agent
 from social_agent.profile import ProfileError, load_profile, save_profile
 from social_agent.record import about
 from social_agent.review import ReplyError
-from social_agent.store import Busy, NoRun
+from social_agent.store import Busy, NoRun, SavedStep
 from social_agent.worker import Worker
 from social_agent.writing import MAX_CHARS
 
@@ -135,6 +135,7 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         reader.close()
 
     app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.is_closing = lambda: False  # an open page must not hold back the end
     app.add_middleware(Guard, port=port)
     for kind, status in _STATUS.items():
         app.add_exception_handler(kind, _explain(status))
@@ -152,6 +153,7 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
             },
             "search": {
                 "on": searxng.is_running(), "busy": service.busy, "problem": service.problem,
+                "engines": kit.search.engine_names,
             },
             "memory_gb": round(memory / 2**30),
             "max_chars": MAX_CHARS,
@@ -171,7 +173,10 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
     def keep_names(given: Names) -> Names:
         profile = load_profile(profile_file)
         kept = list(dict.fromkeys(n.strip() for n in given.names if n.strip()))
-        save_profile(profile_file, profile.model_copy(update={"never_mention": kept}))
+        profile = profile.model_copy(update={"never_mention": kept})
+        save_profile(profile_file, profile)
+        kit.search.private_names = kept
+        worker.use(profile)
         return Names(names=kept)
 
     # Posts
@@ -235,17 +240,27 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
 
     # What the agent did
 
+    def seen_steps(id: str) -> list[SavedStep]:
+        """A step that never ended is only alive if it is the last one of a working run."""
+        run_id = kit.store.run(id).id
+        running = worker.is_working(run_id) or kit.store.is_held(run_id)
+        found = kit.store.steps(run_id)
+        for s in found[:-1] if running else found:
+            if s.ended is None:
+                s.ended, s.error = s.started, "It was cut off when the app was closed"
+        return found
+
     @app.get("/api/posts/{id}/steps")
     def steps(id: str) -> list[dict[str, Any]]:
         kept = {"number", "name", "kind", "why", "error", "started", "ended", "sent"}
         return [
             {**s.model_dump(include=kept), "about": about(s), "calls": len(s.calls)}
-            for s in kit.store.steps(kit.store.run(id).id)
+            for s in seen_steps(id)
         ]
 
     @app.get("/api/posts/{id}/steps/{number}")
     def step(id: str, number: int) -> dict[str, Any]:
-        for found in kit.store.steps(kit.store.run(id).id):
+        for found in seen_steps(id):
             if found.number == number:
                 return found.model_dump()
         raise NoRun(f"{id}, step {number}")
@@ -270,6 +285,8 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
                 if seen != last:
                     last = seen
                     yield f"data: {json.dumps(seen)}\n\n"
+                if app.state.is_closing():
+                    return
                 await asyncio.sleep(0.2)
 
         return StreamingResponse(events(), media_type="text/event-stream")
