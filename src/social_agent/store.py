@@ -62,11 +62,15 @@ class Store:
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA secure_delete=ON")  # deleted text is overwritten in the file
         self._db.executescript(_TABLES)
 
     def _do(self, sql: str, *values: Any) -> list[sqlite3.Row]:
         with self._lock:
             return self._db.execute(sql, values).fetchall()
+
+    def close(self) -> None:
+        self._db.close()
 
     # Runs
 
@@ -107,6 +111,7 @@ class Store:
             self._do(f"DELETE FROM {table} WHERE {key} = ?", id)
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
+        self._do("PRAGMA wal_checkpoint(TRUNCATE)")
 
     # Steps
 

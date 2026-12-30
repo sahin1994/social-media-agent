@@ -1,0 +1,492 @@
+"""The agent: from an idea to a post the person approved, one saved step after the other.
+
+    open_pages -> take_notes -> decide <-> search_web
+         ^                        |
+         +------------------------+-> ask -> wait_for_answers -> write
+                                                                   |
+                                review <-> list_claims -> check_next
+
+The model only chooses its own actions in "decide". Everything else has a fixed order.
+"""
+
+import hashlib
+import sqlite3
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from typing import Any, Literal, TypedDict
+from urllib.parse import urlsplit
+
+import httpx
+import langsmith
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from pydantic import BaseModel
+
+from social_agent.check import Verdict
+from social_agent.claims import Claim, check, list_claims, split_draft, with_context, words_of
+from social_agent.model import Model, ModelError, ModelUnavailable
+from social_agent.profile import PrivateName, Profile, find_names
+from social_agent.record import Kind, Recorder, Step
+from social_agent.research import Note, Status, decide, read_all, take_notes
+from social_agent.review import Post, ReplyError, apply, names_left, why_not
+from social_agent.search import Search, SearchBlocked
+from social_agent.sources import Source
+from social_agent.store import SavedStep, State, Store
+from social_agent.web import SourceBlocked, check_address
+from social_agent.writing import write_draft, write_questions
+
+# LangGraph brings a service that can send every prompt to a company. It stays off, even if
+# the computer has it switched on for other programs.
+langsmith.configure(enabled=False)
+
+MAX_SEARCHES = 10  # for one post
+FOR_RESEARCH = 6  # the other searches are kept for claims with no match
+MAX_SOURCES = 5
+MAX_PAGES = 12
+MAX_TURNS = 10
+
+
+class Stopped(Exception):
+    """The run could not go on now. Everything done so far is saved, so it can later."""
+
+
+class Waiting(BaseModel):
+    """The person's turn."""
+
+    kind: Literal["answers", "review"]
+    data: dict[str, Any]
+
+
+class Page(TypedDict):
+    id: str
+    title: str
+    url: str
+    own: bool  # the person's own page or repo
+
+
+class RunState(TypedDict, total=False):
+    """Only small things. The texts of the sources are in the store."""
+
+    run_id: str
+    idea: str
+    to_open: list[Page]
+    to_read: list[Page]
+    kept: list[Page]
+    notes: list[dict]
+    opened: list[str]
+    results: list[dict]
+    searched: list[str]
+    log: list[str]
+    blocked: list[str]
+    turns: int
+    confused: int
+    action: dict | None
+    questions: list[str]
+    answers: list[str]
+    problems: list[str]
+    post: dict
+    failed: bool
+
+
+class Agent:
+    def __init__(
+        self,
+        store: Store,
+        model: Model,
+        search: Search,
+        web: httpx.Client,
+        profile: Profile,
+        on_step: Callable[[SavedStep], None] | None = None,
+    ):
+        self.store, self.model, self.profile = store, model, profile
+        self._searcher, self._web, self._on_step = search, web, on_step
+        db = sqlite3.connect(store.path, check_same_thread=False)
+        db.execute("PRAGMA secure_delete=ON")
+        self._saver = SqliteSaver(db)
+        self._graph = self._build()
+
+    # What the person can do
+
+    def start(
+        self, idea: str, links: Sequence[str] = (), own_links: Sequence[str] = ()
+    ) -> tuple[str, Waiting | None]:
+        """The new run, and what it waits for."""
+        if not idea.strip():
+            raise ReplyError("The idea is empty")
+        if len(links) + len(own_links) > MAX_SOURCES:
+            raise ReplyError(f"At most {MAX_SOURCES} links can be read")
+        for link in [*links, *own_links]:
+            try:
+                check_address(link)
+            except SourceBlocked as e:
+                raise ReplyError(f"{link}: {e.reason}") from e
+        run = self.store.new_run(idea.strip(), links, own_links)
+        return run.id, self.go_on(run.id)
+
+    def go_on(self, run_id: str, reply: dict[str, Any] | None = None) -> Waiting | None:
+        """Answer what the run waits for, or carry on a run that was stopped."""
+        run = self.store.run(run_id)
+        waiting = self.waiting(run_id)
+        if waiting:
+            if reply is None:
+                return waiting
+            self._check_reply(run_id, waiting, reply)  # nothing is saved if it cannot be used
+            given: Any = Command(resume=reply)
+        elif reply is not None:
+            raise ReplyError("The run is not waiting for you. Continue it first")
+        elif self._graph.get_state(_config(run_id)).values:
+            given = None  # from the last finished step
+        else:
+            pages = [_page(u) for u in run.links] + [_page(u, own=True) for u in run.own_links]
+            given = {"run_id": run_id, "idea": run.idea, "to_open": pages}
+        try:
+            self._graph.invoke(given, _config(run_id), durability="sync")
+        except ModelError as e:
+            self.store.set_state(run_id, self.store.run(run_id).state, str(e))
+            raise Stopped(str(e)) from e
+        return self.waiting(run_id)
+
+    def waiting(self, run_id: str) -> Waiting | None:
+        found = self._graph.get_state(_config(run_id)).interrupts
+        return Waiting(**found[0].value) if found else None
+
+    def delete(self, run_id: str) -> None:
+        self._saver.delete_thread(run_id)
+        self.store.delete_run(run_id)
+
+    def _check_reply(self, run_id: str, waiting: Waiting, reply: dict[str, Any]) -> None:
+        if waiting.kind == "answers":
+            answers = reply.get("answers")
+            if not isinstance(answers, list) or not all(isinstance(a, str) for a in answers):
+                raise ReplyError("The run is waiting for your answers")
+        else:
+            state = self._graph.get_state(_config(run_id)).values
+            self._apply(state, reply)
+
+    # The steps
+
+    def _build(self) -> Any:
+        graph = StateGraph(RunState)
+        for name in (
+            "open_pages", "take_notes", "decide", "search_web", "ask", "wait_for_answers",
+            "write", "list_claims", "check_next", "review",
+        ):  # fmt: skip
+            graph.add_node(name, getattr(self, f"_{name}"))
+        graph.add_edge(START, "open_pages")
+        graph.add_edge("open_pages", "take_notes")
+        graph.add_conditional_edges(
+            "take_notes", lambda s: "take_notes" if s["to_read"] else "decide",
+            ["take_notes", "decide"],
+        )  # fmt: skip
+        graph.add_conditional_edges(
+            "decide", _after_decision, ["search_web", "open_pages", "decide", "ask"]
+        )
+        graph.add_edge("search_web", "decide")
+        graph.add_edge("ask", "wait_for_answers")
+        graph.add_conditional_edges(
+            "wait_for_answers", lambda s: END if s.get("failed") else "write", ["write", END]
+        )
+        graph.add_edge("write", "list_claims")
+        graph.add_edge("list_claims", "check_next")
+        graph.add_conditional_edges(
+            "check_next", lambda s: "check_next" if _unchecked(s) is not None else "review",
+            ["check_next", "review"],
+        )  # fmt: skip
+        graph.add_edge("review", "list_claims")
+        return graph.compile(checkpointer=self._saver)
+
+    @contextmanager
+    def _step(
+        self, state: RunState, name: str, kind: Kind, why: str, input: Any = None
+    ) -> Iterator[Step]:
+        recorder = Recorder(self.store, state["run_id"], self._on_step)
+        if hasattr(self.model, "on_call"):
+            self.model.on_call = recorder.add_call
+        with recorder.step(name, kind, why, input) as step:
+            yield step
+
+    def _to(self, state: RunState, new: State, note: str = "") -> None:
+        self.store.set_state(state["run_id"], new, note)
+
+    def _open_pages(self, state: RunState) -> RunState:
+        self._to(state, "researching")
+        pages = state.get("to_open", [])
+        if not pages:
+            return {"to_open": [], "to_read": []}
+        with self._step(state, "Open pages", "search and reading", "To read them in full") as step:
+            sources, problems = self._fetch(state, pages, step)
+            step.output = {"read": [s.title for s in sources], "blocked": problems}
+        found = {s.id: s.title for s in sources}
+        return {
+            "to_open": [],
+            "to_read": [{**p, "title": found[p["id"]]} for p in pages if p["id"] in found],
+            "opened": [*state.get("opened", []), *(p["url"] for p in pages)],
+            "blocked": [*state.get("blocked", []), *problems],
+            "log": [*state.get("log", []), *(f"Could not read {p}" for p in problems)],
+        }
+
+    def _fetch(
+        self, state: RunState, pages: Sequence[Page], step: Step
+    ) -> tuple[list[Source], list[str]]:
+        """Pages that were already read in this run are not opened again."""
+        run_id = state["run_id"]
+        saved = {s.id: s for s in self.store.sources(run_id, [p["id"] for p in pages])}
+        problems, new = [], []
+        for page in pages:
+            if names := find_names(page["url"], self.profile.never_mention):
+                problems.append(f"{_site(page['url'])}: {PrivateName(names)}")
+            elif page["id"] not in saved:
+                step.sent(_site(page["url"]), page["url"])
+                new.append(page)
+        read = read_all([(p["id"], p["title"], p["url"]) for p in new], self._web)
+        for page, source in zip(new, read, strict=True):
+            if isinstance(source, SourceBlocked):
+                problems.append(f"{_site(page['url'])}: {source.reason}")
+            else:
+                self.store.save_source(run_id, source)
+                saved[source.id] = source
+        return [saved[p["id"]] for p in pages if p["id"] in saved], problems
+
+    def _take_notes(self, state: RunState) -> RunState:
+        """One source at a time, so that a stop never loses more than one."""
+        if not state["to_read"]:
+            return {}
+        page, *left = state["to_read"]
+        [source] = self.store.sources(state["run_id"], [page["id"]])
+        why = "To find the sentences that matter for the idea"
+        with self._step(state, "Take notes", "AI model", why, page["title"]) as step:
+            found = take_notes(state["idea"], source, self.model)
+            step.output = found.model_dump()
+        # A link the person gave is kept anyway: claims can still be checked against it
+        run = self.store.run(state["run_id"])
+        keep = bool(found.notes) or page["url"] in [*run.links, *run.own_links]
+        result = "Kept" if keep else "Dropped"
+        return {
+            "to_read": left,
+            "kept": [*state.get("kept", []), *([page] if keep else [])],
+            "notes": [*state.get("notes", []), *(n.model_dump() for n in found.notes)],
+            "log": [*state.get("log", []), f'{result} "{page["title"]}": {found.why}'],
+        }
+
+    def _decide(self, state: RunState) -> RunState:
+        status = Status(
+            idea=state["idea"],
+            results=state.get("results", []),
+            log=state.get("log", []),
+            kept=[p["title"] for p in state.get("kept", [])],
+            searched=state.get("searched", []),
+            opened=state.get("opened", []),
+            searches_left=FOR_RESEARCH - len(state.get("searched", [])),
+            pages_left=MAX_PAGES - len(state.get("opened", [])),
+            sources_left=MAX_SOURCES - len(state.get("kept", [])),
+        )
+        turns, confused = state.get("turns", 0) + 1, state.get("confused", 0)
+        if turns > MAX_TURNS or confused >= 2 or status.is_used_up():
+            return {"action": None}
+        with self._step(
+            state, "Decide what to do", "AI model", "Only this step is the model's own choice"
+        ) as step:
+            try:
+                action = decide(status, self.model)
+            except ModelUnavailable:
+                raise
+            except ModelError as e:
+                step.output = {"problem": str(e)}
+                return {"turns": turns, "confused": confused + 1, "action": {"tool": "again"}}
+            problem = status.problem_with(action)
+            step.output = {**action.model_dump(), "problem": problem}
+        if problem:
+            log = [*state.get("log", []), f"That could not be done: {problem}"]
+            again = {"tool": "again"}
+            return {"turns": turns, "confused": confused + 1, "action": again, "log": log}
+        chosen = status.chosen(action) if action.tool == "read_pages" else []
+        room = min(status.pages_left, status.sources_left)
+        return {
+            "turns": turns,
+            "confused": 0,
+            "action": action.model_dump(),
+            "to_open": [_page(r.url, r.title) for r in chosen[:room]],
+        }
+
+    def _search_web(self, state: RunState) -> RunState:
+        query = state["action"]["query"]
+        searched, results = [*state.get("searched", []), query], state.get("results", [])
+        why = f"The model's own explanation: {state['action']['why']}"
+        with self._step(state, "Search the web", "search and reading", why, query) as step:
+            try:
+                found = self._searcher.run(state["run_id"], query, FOR_RESEARCH, step.sent)
+            except (SearchBlocked, PrivateName) as e:
+                step.output = {"blocked": str(e)}
+                log = [*state.get("log", []), f'The search "{query}" did not work: {e}']
+                blocked = [*state.get("blocked", []), str(e)]
+                confused = state.get("confused", 0) + 1
+                return {
+                    "searched": searched, "log": log, "blocked": blocked, "confused": confused,
+                }  # fmt: skip
+            step.output = found.model_dump()
+        known = {r["url"] for r in results}
+        new = [r.model_dump() for r in found.results if r.url not in known]
+        log = [*state.get("log", []), f'Searched for "{query}": {len(new)} new results']
+        return {"searched": searched, "results": [*results, *new], "log": log}
+
+    def _ask(self, state: RunState) -> RunState:
+        why = "Only you know what you saw and think"
+        with self._step(state, "Write questions", "AI model", why) as step:
+            notes, sources = self._noted(state)
+            step.output = write_questions(state["idea"], notes, sources, self.model)
+        self._to(state, "waiting for answers")
+        return {"questions": step.output}
+
+    def _wait_for_answers(self, state: RunState) -> RunState:
+        data = {"questions": state["questions"], "sources": _links(state.get("kept", []))}
+        given = interrupt({"kind": "answers", "data": data})["answers"]
+        with self._step(state, "Your answers", "waiting for you", "", state["questions"]) as step:
+            step.output = given
+        answers = [a.strip() for a in given if a.strip()]
+        if not answers and not state.get("notes"):
+            self._to(
+                state, "failed",
+                "There is nothing to write from: no source was found and no question was answered",
+            )  # fmt: skip
+            return {"answers": [], "failed": True}
+        self._to(state, "writing")
+        return {"answers": answers}
+
+    def _write(self, state: RunState) -> RunState:
+        notes, sources = self._noted(state)
+        why = "From your answers and the notes only"
+        with self._step(state, "Write the draft", "AI model", why, state["answers"]) as step:
+            draft, problems = write_draft(
+                state["idea"], state["answers"], notes, sources, self.profile, self.model
+            )
+            step.output = {**draft.model_dump(), "problems": problems}
+        opening = draft.openings[0]
+        text = f"{opening}\n\n{draft.body}"
+        post = Post(text=text, openings=draft.openings, opening=opening)
+        return {"problems": problems, "post": post.model_dump(mode="json")}
+
+    def _list_claims(self, state: RunState) -> RunState:
+        post = Post(**state["post"])
+        if [c.key for c in post.claims] == with_context(split_draft(post.text)):
+            return {}  # the text did not change
+        why = "Every outside fact and every experience has to be checked"
+        with self._step(state, "List the claims", "AI model", why, post.text) as step:
+            said = [*state["answers"], *post.typed]
+            claims = list_claims(post.text, said, self.model, post.claims)
+            step.output = [{"text": c.text, "kind": c.kind} for c in claims]
+        return {"post": post.model_copy(update={"claims": claims}).model_dump(mode="json")}
+
+    def _check_next(self, state: RunState) -> RunState:
+        index = _unchecked(state)
+        if index is None:
+            return {}
+        post = Post(**state["post"])
+        claim = post.claims[index]
+        words = words_of(state["idea"], [*state["answers"], *post.typed])
+        own = [p["id"] for p in state.get("kept", []) if p["own"]]
+        opened, more = list(state.get("opened", [])), list[Page]()
+        why = "An experience must be yours" if claim.kind == "own" else "A fact needs a source"
+
+        with self._step(state, "Check a claim", "AI model", why, claim.text) as step:
+
+            def find_more(text: str) -> tuple[list[Source], list[str]]:
+                try:
+                    found = self._searcher.run(state["run_id"], text, MAX_SEARCHES, step.sent)
+                except (SearchBlocked, PrivateName) as e:
+                    return [], [str(e)]
+                pages = [_page(r.url, r.title) for r in found.results if r.url not in opened][:2]
+                sources, problems = self._fetch(state, pages, step)
+                opened.extend(p["url"] for p in pages)
+                more.extend(p for p in pages if p["id"] in {s.id for s in sources})
+                return sources, problems
+
+            claim = check(
+                claim,
+                words,
+                self._sources(state, state.get("kept", [])),
+                self.store.sources(state["run_id"], own),
+                state.get("blocked", []),
+                self.model,
+                find_more,
+            )
+            step.output = claim.model_dump(mode="json")
+        post.claims[index] = claim
+        # A page found for one claim is kept if it says something about it
+        quoted = {q.source_id for q in claim.quotes}
+        kept = [*state.get("kept", []), *(p for p in more if p["id"] in quoted)]
+        return {"post": post.model_dump(mode="json"), "opened": opened, "kept": kept}
+
+    def _review(self, state: RunState) -> RunState:
+        post = Post(**state["post"])
+        if not post.approved:
+            self._to(state, "in review")
+        reply = interrupt({"kind": "review", "data": self._shown(state, post)})
+        with self._step(state, "Your decision", "waiting for you", "", reply):
+            new = self._apply(state, reply)
+        if new.approved and not post.approved:
+            self.store.approve(state["run_id"], new.text)
+        elif post.approved and not new.approved:
+            self.store.cancel_approval(state["run_id"])
+        return {"post": new.model_dump(mode="json")}
+
+    # Helpers
+
+    def _apply(self, state: RunState, reply: dict[str, Any]) -> Post:
+        titles = {p["id"]: p["title"] for p in state.get("kept", [])}
+        return apply(Post(**state["post"]), reply, self.profile.never_mention, titles)
+
+    def _shown(self, state: RunState, post: Post) -> dict[str, Any]:
+        """Everything a screen needs."""
+        proof = {
+            q.source_id for c in post.claims if c.result == Verdict.SUPPORTED for q in c.quotes
+        }
+        kept = state.get("kept", [])
+        return {
+            **post.model_dump(mode="json"),
+            "problems": state.get("problems", []),
+            "open": [i for i, c in enumerate(post.claims, 1) if c.open],
+            "names": names_left(post, self.profile.never_mention),
+            "why_not": why_not(post, self.profile.never_mention),
+            "sources": _links([p for p in kept if p["id"] in proof]),
+            "titles": {p["id"]: p["title"] for p in kept},
+        }
+
+    def _sources(self, state: RunState, pages: Sequence[Page]) -> list[Source]:
+        return self.store.sources(state["run_id"], [p["id"] for p in pages])
+
+    def _noted(self, state: RunState) -> tuple[list[Note], list[Source]]:
+        notes = [Note(**n) for n in state.get("notes", [])]
+        return notes, self._sources(state, state.get("kept", []))
+
+
+def _after_decision(state: RunState) -> str:
+    tool = (state["action"] or {}).get("tool", "finish")
+    return {"search_web": "search_web", "read_pages": "open_pages", "again": "decide"}.get(
+        tool, "ask"
+    )
+
+
+def _unchecked(state: RunState) -> int | None:
+    """The first claim without a result."""
+    claims = [Claim(**c) for c in state["post"]["claims"]]
+    return next((i for i, c in enumerate(claims) if c.open and c.result is None), None)
+
+
+def _config(run_id: str) -> dict[str, Any]:
+    # Every claim is a step of its own, so a post can take many
+    return {"configurable": {"thread_id": run_id}, "recursion_limit": 1000}
+
+
+def _page(url: str, title: str = "", own: bool = False) -> Page:
+    # The same address always gets the same id, so a page is never read twice in a run
+    id = f"s{hashlib.sha256(url.encode()).hexdigest()[:10]}"
+    return Page(id=id, title=title, url=url, own=own)
+
+
+def _site(url: str) -> str:
+    return urlsplit(url).hostname or url
+
+
+def _links(pages: Sequence[Page]) -> list[dict[str, str]]:
+    return [{"title": p["title"], "url": p["url"]} for p in pages]

@@ -110,12 +110,14 @@ def test_an_action_that_makes_no_sense_gets_a_plain_answer(action, says):
         results=[Result(title="A", url="https://a.com")],
         searched=["agents repeat"],
         opened=["https://a.com"],
+        searches_left=1,
     )
     assert says in status.problem_with(action)
 
 
 def test_good_actions_have_no_problem():
-    status = Status(idea="x", results=[Result(title="A", url="https://a.com")])
+    one = [Result(title="A", url="https://a.com")]
+    status = Status(idea="x", results=one, searches_left=1, kept=["B"])
     assert status.problem_with(Action(why="", tool="read_pages", results=[1, 9])) == ""
     assert status.problem_with(Action(why="", tool="search_web", query="agents")) == ""
     assert status.problem_with(Action(why="", tool="finish")) == ""
@@ -143,3 +145,11 @@ def test_numbered_sentences_repeat_nothing():
     long = source(*["One sentence here. Another sentence there. " * 60])
     texts = [q.text for q in numbered_sentences(long)]
     assert texts == ["One sentence here.", "Another sentence there."]
+
+
+def test_it_may_not_finish_before_it_looked_or_search_when_none_is_left():
+    finish = Action(why="", tool="finish")
+    assert "Search first" in Status(idea="x", searches_left=6).problem_with(finish)
+    assert Status(idea="x", searched=["a"]).problem_with(finish) == ""
+    search = Action(why="", tool="search_web", query="new")
+    assert "No search" in Status(idea="x").problem_with(search)

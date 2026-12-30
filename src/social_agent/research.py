@@ -97,8 +97,17 @@ class Status(BaseModel):
         new = {r.url: r for r in real if r.url not in self.opened}
         return list(new.values())[:PAGES_AT_ONCE]
 
+    def is_used_up(self) -> bool:
+        unopened = any(r.url not in self.opened for r in self.results)
+        nothing_to_do = self.searches_left <= 0 and not unopened
+        return self.sources_left <= 0 or self.pages_left <= 0 or nothing_to_do
+
     def problem_with(self, action: Action) -> str:
+        if action.tool == "finish" and not self.searched and not self.kept:
+            return "Nothing was found yet. Search first"
         if action.tool == "search_web":
+            if self.searches_left <= 0:
+                return "No search is left"
             if not action.query.strip():
                 return "The search was empty"
             if _same(action.query) in map(_same, self.searched):
