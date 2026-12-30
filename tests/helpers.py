@@ -2,7 +2,8 @@
 
 import httpx
 
-from social_agent.sources import Page, Source, open_client
+from social_agent.sources import Page, Source
+from social_agent.web import open_client
 
 
 def make_pdf(*pages: str) -> bytes:

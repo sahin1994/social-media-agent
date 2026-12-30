@@ -4,6 +4,7 @@ import codecs
 import logging
 import re
 import time
+from html import unescape
 from threading import Lock
 
 import httpx
@@ -11,13 +12,13 @@ import pypdfium2
 import trafilatura
 from pydantic import BaseModel
 
+from social_agent.web import MAX_SECONDS, SourceBlocked, check_address
+
 logging.getLogger("trafilatura").setLevel(logging.CRITICAL)  # we report failures ourselves
 
 MAX_BYTES = 20_000_000
-MAX_SECONDS = 20
 MIN_CHARS = 60  # less than this is a page that did not load
 _pdf_lock = Lock()  # the PDF library crashes when two threads use it at once
-_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; page-reader)"}
 _ROBOT_CHECK = re.compile(
     r"verify(?:ing)? (?:that )?(?:your browser|you are (?:a )?human)|checking your browser"
     r"|just a moment|are you a robot|captcha|access denied|enable javascript",
@@ -25,6 +26,7 @@ _ROBOT_CHECK = re.compile(
 )
 
 _SIGN_IN = re.compile(r"(?:subscribe|sign in|log in|register) to (?:continue|read)", re.IGNORECASE)
+_ARXIV = re.compile(r"https?://(?:www\.)?arxiv\.org/abs/([\w./-]+)")
 _CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.IGNORECASE)
 
 
@@ -43,30 +45,23 @@ class Source(BaseModel):
     full_text: str = ""
 
 
-class SourceBlocked(Exception):
-    """The source could not be read, so nothing can be said about what it contains."""
-
-    def __init__(self, reason: str):
-        super().__init__(reason)
-        self.reason = reason
-
-
-def open_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
-    # One dead server address must not use up the whole time: the next address is tried after 4 s
-    timeout = httpx.Timeout(MAX_SECONDS, connect=4)
-    return httpx.Client(
-        headers=_HEADERS, follow_redirects=True, timeout=timeout, transport=transport
-    )
-
-
 def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
-    content, kind, charset = _download(url, client)
+    """An empty title is filled in from the page."""
+    address = check_address(url)
+    unnamed = f"{address.host}{address.path}".rstrip("/")
+    # The summary page of a paper holds only its summary, so the paper itself is read
+    paper = _ARXIV.match(url)
+    read_from = f"https://arxiv.org/pdf/{paper[1]}" if paper else url
+    content, kind, charset = _download(read_from, client)
     if content.startswith(b"%PDF"):
-        return Source(id=id, title=title, url=url, pages=_pdf_pages(content))
+        own_title, pages = _read_pdf(content)
+        if paper and not title:
+            title = _paper_title(url, client)
+        return Source(id=id, title=title or own_title or unnamed, url=url, pages=pages)
 
     html = content.decode(_encoding(content, charset), errors="replace")
     if kind in ("text/plain", "text/markdown") and html.strip():
-        return Source(id=id, title=title, url=url, pages=[Page(number=None, text=html)])
+        return Source(id=id, title=title or unnamed, url=url, pages=[Page(number=None, text=html)])
 
     text = trafilatura.extract(html, include_tables=True, include_comments=False) or ""
     full_text = trafilatura.html2txt(html) if html.strip() else ""
@@ -79,9 +74,21 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
         raise SourceBlocked("The page was empty")
     if max(len(text), len(full_text)) < MIN_CHARS:
         raise SourceBlocked("The page had almost no text")
+    if not title:
+        about = trafilatura.extract_metadata(html)
+        title = (about and about.title) or unnamed
     return Source(
         id=id, title=title, url=url, pages=[Page(number=None, text=text)], full_text=full_text
     )
+
+
+def _paper_title(url: str, client: httpx.Client) -> str:
+    try:
+        page = _download(url, client)[0].decode(errors="replace")
+    except SourceBlocked:  # the paper itself was read, so a missing title is no reason to stop
+        return ""
+    found = re.search(r"<title>\[[^\]]*\]\s*(.*?)</title>", page, re.DOTALL)
+    return " ".join(unescape(found[1]).split()) if found else ""
 
 
 def _download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
@@ -123,14 +130,16 @@ def join_split_words(text: str) -> str:
     return re.sub(r"[\ufffe\x02]\s*", "", text)
 
 
-def _pdf_pages(content: bytes) -> list[Page]:
+def _read_pdf(content: bytes) -> tuple[str, list[Page]]:
+    """Its title, if the file names one, and its pages."""
     with _pdf_lock:
         try:
             with pypdfium2.PdfDocument(content) as pdf:
+                title = " ".join(pdf.get_metadata_value("Title").split())
                 raw = [p.get_textpage().get_text_bounded() for p in pdf]
         except pypdfium2.PdfiumError as e:
             raise SourceBlocked("The PDF could not be opened") from e
     texts = [join_split_words(t) for t in raw]
     if not any(t.strip() for t in texts):
         raise SourceBlocked("The PDF has no text, so it is probably a scan")
-    return [Page(number=i, text=t) for i, t in enumerate(texts, 1)]
+    return title, [Page(number=i, text=t) for i, t in enumerate(texts, 1)]

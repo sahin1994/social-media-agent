@@ -5,7 +5,8 @@ import pytest
 from helpers import client, make_pdf
 
 from social_agent import sources
-from social_agent.sources import SourceBlocked, open_client, read_source
+from social_agent.sources import read_source
+from social_agent.web import SourceBlocked, open_client
 
 PARAGRAPH = "The study followed 1,214 runs and looked at how often the same repair came back. " * 6
 ARTICLE = f"""<html><head><title>Repairs</title></head><body>
@@ -107,3 +108,45 @@ def test_a_huge_page_is_dropped(monkeypatch):
     monkeypatch.setattr(sources, "MAX_BYTES", 1000)
     with pytest.raises(SourceBlocked, match="too large"):
         read_source("f", "F", "https://example.com/f", client("x" * 1001))
+
+
+def test_an_empty_title_comes_from_the_page():
+    assert read_source("a", "", "https://example.com/a", client(ARTICLE)).title == "Repairs"
+
+
+def test_a_page_without_any_title_is_named_by_its_address():
+    s = read_source("a", "", "https://example.com/a", client(PARAGRAPH, kind="text/plain"))
+    assert s.title == "example.com/a"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://arxiv.org/abs/2403.1234v2", "http://www.arxiv.org/abs/2403.1234v2"]
+)
+def test_a_paper_is_read_in_full_but_linked_by_its_summary_page(url):
+    asked = []
+
+    def reply(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, content=make_pdf("The whole paper " * 10))
+
+    s = read_source("a", "A paper", url, open_client(httpx.MockTransport(reply)))
+    assert asked == ["https://arxiv.org/pdf/2403.1234v2"]
+    assert s.url == url
+
+
+def test_a_strange_address_is_reported_as_blocked():
+    with pytest.raises(SourceBlocked, match="web address"):
+        read_source("a", "A", "file:///etc/passwd", client(ARTICLE))
+
+
+def test_a_paper_without_a_title_is_named_by_its_summary_page():
+    def reply(request):
+        if "/pdf/" in str(request.url):
+            return httpx.Response(200, content=make_pdf("The whole paper " * 10))
+        page = "<html><head><title>[2403.1234] Repairs that repeat</title></head></html>"
+        return httpx.Response(200, html=page)
+
+    web = open_client(httpx.MockTransport(reply))
+    assert (
+        read_source("a", "", "https://arxiv.org/abs/2403.1234", web).title == "Repairs that repeat"
+    )

@@ -15,7 +15,8 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from social_agent.sources import Source, open_client, read_source
+from social_agent.sources import Source, read_source
+from social_agent.web import open_client
 
 FOLDER = Path(__file__).parent / "claim_sets"
 SAVED = Path(__file__).parent.parent / "data" / "sources"  # full texts stay out of Git
