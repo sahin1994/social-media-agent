@@ -35,5 +35,6 @@ ignore = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q"
 filterwarnings = ["ignore:SOCKS support in urllib3"]  # about code inside a library
