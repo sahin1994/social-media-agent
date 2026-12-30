@@ -98,7 +98,7 @@ An outside fact is always checked, no matter who wrote it. If an answer says "X 
 A claim can be Supported by the person's own file or repo. If that source is private, it carries the note "readers can't see this source".
 
 **When results are mixed**
-- If one source supports the claim and another disagrees, the result is "Doesn't match", and both quotes are shown.
+- If one source supports the claim and another disagrees, the result is "Doesn't match", and both quotes are shown. The model is asked once more whether both can be true, because a source about something else is easily taken for a disagreement.
 - "Not found" is used only when every search worked and at least one source was read in full.
 - If nothing was found and any search or page was blocked, the result is "Couldn't check", with the reason.
 

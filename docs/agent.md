@@ -61,13 +61,16 @@ A post can only be approved when every open claim is settled: use the source's w
 
 ## What the trials showed
 
-Five real runs with `ornith:9b` on a Mac with an M5 Pro took about one to three minutes each, without the time to answer.
+Runs with given links took about one to three minutes with `ornith:9b` on a Mac with an M5 Pro. Two runs with real web searches took three to four and a half minutes, because they read more pages.
 
 - It wrote "I still feel faster" and "it ran the tests, saw them pass" for a person who never said so. Both were caught.
 - It described one study as two, because the study and the page about it were both given. Sources with the same title are now one.
 - A true sentence was marked "Doesn't match", because the model misread one of two sources. The person can settle it by hand.
-- It copies whole sentences from a source without quotation marks. This is still open, so read for it before you post.
+- It copied whole sentences from a source. Now a draft with ten or more words in a row from a source is written a second time, and what is still copied is shown to you.
+- It called a news site the author of a study. It is now told the difference, and the clearest cases are written again. In the last run it still wrote "a study by arXiv", so check who did a study.
+- With several sources, a page about something else was often taken for a disagreement. A second question now sorts these out. In the last run two of six sourced claims still got such a false alarm.
+- Google refused every search from this computer. Yahoo answered all of them. An engine that refuses is left alone for an hour.
 
 On sentences written for the test, the check for the person's own words let through 0 of 13 invented ones in the group it was improved on, and 1 of 8 in a new group. It accepted 9 of 11 and 6 of 6 true ones. One rule was added after the new group was seen. These groups are small and were written by the builder.
 
-These trials used given links. A full run with the search service is still open.
+The question about disagreements found 6 of 6 real ones with 2 false alarms in 8 in the group it was improved on, and 5 of 5 with no false alarm in 5 in a new group. You can repeat this with `uv run python -m evals.conflicts`.

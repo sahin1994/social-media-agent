@@ -5,8 +5,8 @@ The [design](design.md) says what the product does. This page says in what order
 | Part | Result | Detailed plan |
 |---|---|---|
 | 1. Claim test | We know which local model can judge claims, with scores | [Done](plans/01-claim-test.md) |
-| 2. Agent without a screen | One command turns a topic into a checked draft | [Being built](plans/02-agent.md) |
-| 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | After part 2 |
+| 2. Agent without a screen | One command turns a topic into a checked draft | [Done](plans/02-agent.md), see [the guide](agent.md) |
+| 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | Next |
 | 4. Topics and voice | Today and Your voice work from real sources | After part 3 |
 | 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
 | 6. Release | Hidden test, demo mode, fresh install | Last |
@@ -18,6 +18,8 @@ The [design](design.md) says what the product does. This page says in what order
 **Decision:** `ornith:9b` is the default. It earned the green "Supported" label on labels that only one author wrote, so the hidden test in part 6 must be marked by a person ([scores](claim-test.md)).
 
 ## 2. Agent without a screen
+
+**Finished 2026-12-30.** It works on the command line, with real web searches ([what the trials showed](agent.md#what-the-trials-showed)).
 
 - Steps in LangGraph: find sources, ask, write, pull out claims, check claims, check private names, wait for review.
 - The run waits for answers and carries on later, even after a restart.

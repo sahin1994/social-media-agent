@@ -35,7 +35,7 @@ Claim: {claim}"""
 
 
 class Together(BaseModel):
-    example: ClassVar[str] = '{"about_b": "...", "answer": "yes"}'
+    example: ClassVar[str] = '{"about_b": "another group, in a later test", "answer": "yes"}'
 
     about_b: str
     answer: Literal["yes", "no"]
