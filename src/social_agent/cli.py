@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from social_agent.review import ReplyError
 from social_agent.search import Search, SearxngEngine, TavilyEngine
 from social_agent.store import SavedStep, Store
 from social_agent.web import open_client
+from social_agent.writing import MAX_CHARS
 
 MODEL = "ornith:9b"  # the smallest model that passed the claim test
 HELP = """\
@@ -28,6 +30,7 @@ HELP = """\
   s 3 checked REASON   you checked it yourself. Give a reason or a link
   o 2                  start with opening 2
   e                    edit the text
+  c                    check again what could not be checked
   allow NAME           allow a private name in this post
   a                    approve this exact text
   q                    leave. Everything is saved"""
@@ -62,6 +65,9 @@ def main(words: Sequence[str] | None = None) -> int:
     except KeyError as e:
         print(f"There is no run {e.args[0]}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
     return 0
 
 
@@ -115,7 +121,7 @@ def _continue(chosen: argparse.Namespace) -> None:
     runs = agent.store.runs()
     if not chosen.id and not runs:
         raise ReplyError('There is no post yet. Start one with: social-agent new "your idea"')
-    run_id = chosen.id or runs[0].id
+    run_id = agent.store.run(chosen.id or runs[0].id).id
     try:
         waiting = agent.go_on(run_id)
     except (Stopped, KeyboardInterrupt) as e:
@@ -135,7 +141,7 @@ def _runs(_: argparse.Namespace) -> None:
 def _show(chosen: argparse.Namespace) -> None:
     agent = build_agent(home())
     run = agent.store.run(chosen.id)
-    waiting = agent.waiting(chosen.id)
+    waiting = agent.waiting(run.id)
     if waiting and waiting.kind == "review":
         show_post(waiting.data)
     else:
@@ -194,16 +200,21 @@ def _profile(_: argparse.Namespace) -> None:
 def _talk(agent: Agent, run_id: str, waiting: Waiting | None) -> None:
     while waiting:
         if waiting.kind == "answers":
-            reply = _answers(waiting.data)
+            reply = _answers(agent.store, run_id, waiting.data)
         else:
             show_post(waiting.data)
             reply = _decision(waiting.data)
+            if reply:  # another window may have changed the post in the meantime
+                reply["shown"] = waiting.data["text"]
         if reply is None:
             _say_saved(run_id)
             return
         try:
             waiting = agent.go_on(run_id, reply)
+            agent.store.keep_answers(run_id, [])
         except ReplyError as e:
+            agent.store.keep_answers(run_id, [])
+            waiting = agent.waiting(run_id)
             print(f"\n{e}")
         except (Stopped, KeyboardInterrupt) as e:
             _say_saved(run_id, e)
@@ -211,14 +222,17 @@ def _talk(agent: Agent, run_id: str, waiting: Waiting | None) -> None:
     print(f"\n{agent.store.run(run_id).note}")
 
 
-def _answers(data: dict[str, Any]) -> dict[str, Any] | None:
+def _answers(store: Store, run_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
     print("\nYour turn. Press Enter to skip a question.")
-    answers = []
-    for question in data["questions"]:
+    answers = store.kept_answers(run_id)
+    for question, answer in zip(data["questions"], answers, strict=False):
+        print(f"\n{question}\n> {answer}")
+    for question in data["questions"][len(answers) :]:
         answer = _ask(f"\n{question}\n> ")
         if answer is None:
             return None
         answers.append(answer)
+        store.keep_answers(run_id, answers)
     return {"answers": answers}
 
 
@@ -230,6 +244,8 @@ def _decision(data: dict[str, Any]) -> dict[str, Any] | None:
         match line.split(maxsplit=3):
             case ["q"]:
                 return None
+            case ["c"]:
+                return {"do": "check_again"}
             case ["a"]:
                 return {"do": "approve"}
             case ["e"]:
@@ -259,7 +275,13 @@ def _edit(text: str) -> str:
     with tempfile.TemporaryDirectory(dir=home()) as folder:
         file = Path(folder) / "post.txt"
         file.write_text(text, encoding="utf-8")
-        subprocess.run([*(os.environ.get("EDITOR") or "nano").split(), str(file)], check=False)
+        editor = os.environ.get("EDITOR") or "nano"
+        try:
+            subprocess.run([*shlex.split(editor), str(file)], check=False)
+        except (OSError, ValueError):
+            print(f"\nThe editor could not be started: {editor}")
+        except KeyboardInterrupt:
+            return text
         return file.read_text(encoding="utf-8")
 
 
@@ -301,6 +323,8 @@ def _about(step: SavedStep) -> str:
 
 def show_post(data: dict[str, Any]) -> None:
     print(f"\n{'-' * 70}\n{data['text']}\n{'-' * 70}")
+    if len(data["text"]) > MAX_CHARS:
+        print(f"It has {len(data['text'])} characters. Aim for less than {MAX_CHARS}.")
     if data["sources"]:
         print("Sources:")
         for source in data["sources"]:

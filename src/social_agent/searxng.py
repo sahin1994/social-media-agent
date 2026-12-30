@@ -39,6 +39,7 @@ def start(folder: Path) -> None:
     if is_running():
         return
     settings = folder / "searxng" / "settings.yml"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(_SETTINGS.format(secret=secrets.token_hex(32)))
     stop()  # an old one may be left over

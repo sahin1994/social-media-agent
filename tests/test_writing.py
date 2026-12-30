@@ -6,7 +6,7 @@ from social_agent.passages import Quote
 from social_agent.profile import Profile
 from social_agent.research import Note
 from social_agent.sources import Source
-from social_agent.writing import Draft, Questions, write_draft, write_questions
+from social_agent.writing import PLAIN_QUESTIONS, Draft, Questions, write_draft, write_questions
 
 NOTES = [
     Note(
@@ -37,9 +37,9 @@ def test_asks_two_or_three_questions_and_shows_what_was_found():
     assert "In 62% of failed runs a fix came back." in model.prompts[0]
 
 
-def test_no_question_at_all_is_an_error():
-    with pytest.raises(ModelError):
-        write_questions("x", [], [], Scripted(Questions(questions=[""])))
+def test_without_a_question_of_the_model_two_plain_ones_are_asked():
+    asked = write_questions("x", [], [], Scripted(Questions(questions=[""])))
+    assert asked == PLAIN_QUESTIONS
 
 
 def test_the_writer_sees_the_notes_the_words_of_the_person_and_their_rules():
@@ -78,10 +78,24 @@ def test_a_draft_that_stays_too_long_is_kept_and_the_person_is_told():
     assert "characters" in problems[0]
 
 
-def test_a_draft_without_three_openings_cannot_be_used():
+def test_a_draft_with_fewer_openings_is_used_and_says_so():
     few = GOOD.model_copy(update={"openings": ["Only one."]})
+    (draft, problems), _ = write(few, few)
+    assert draft.openings == ["Only one."]
+    assert "three different openings" in problems[0]
+
+
+def test_a_draft_without_text_cannot_be_used():
+    empty = GOOD.model_copy(update={"body": " "})
     with pytest.raises(ModelError):
-        write(few, few)
+        write(empty, empty)
+
+
+def test_many_long_facts_never_make_the_question_too_long():
+    long = [Quote(text="word " * 200, source_id="study", page=None)]
+    model = Scripted(Questions(questions=["A?"]))
+    write_questions("x", [Note(source_id="study", quotes=long)] * 60, SOURCES, model)
+    assert 15_000 < len(model.prompts[0]) < 25_000
 
 
 @pytest.mark.parametrize(

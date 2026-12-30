@@ -69,7 +69,7 @@ def setup(tmp_path):
 def test_a_private_name_stops_the_search_before_anything_is_sent(setup):
     google = Engine("Google")
     search, _ = setup(google, names=["Acme Corp"])
-    with pytest.raises(PrivateName, match="Acme Corp"):
+    with pytest.raises(PrivateName):
         search.run(setup.run, "agents at acme-corp", 6)
     assert google.asked == []
 

@@ -47,7 +47,10 @@ class OllamaModel:
     ):
         self.name, self.on_call = name, on_call
         self._url = f"{url}/api/chat"
-        self._client = client or httpx.Client(timeout=httpx.Timeout(180, connect=5))
+        self._client = client or httpx.Client(
+            timeout=httpx.Timeout(180, connect=5),
+            trust_env=False,  # a proxy would see every question
+        )
 
     def ask[T: BaseModel](self, prompt: str, answer: type[T]) -> T:
         schema = answer.model_json_schema()

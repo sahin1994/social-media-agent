@@ -66,9 +66,10 @@ class Search:
         sent: Callable[[str, str], None] = lambda site, words: None,
     ) -> Found:
         """`limit` is for all searches of this post. `sent` hears about every request."""
-        query = " ".join(query.split())[:MAX_WORDS]
+        query = " ".join(query.split())
         if names := find_names(query, self._names):
             raise PrivateName(names)
+        query = query[:MAX_WORDS]
         now, key = self._clock(), query.lower()
         if saved := self._store.saved_search(key, now - KEEP_SECONDS):
             engine, results = saved

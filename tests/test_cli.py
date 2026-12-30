@@ -141,3 +141,26 @@ def test_a_claim_shows_two_quotes_of_each_source_and_counts_the_rest(capsys):
 def test_another_opening_is_offered(person):
     _, shown = person(*START, typed=[*SAID, "o 2"])
     assert f"{OPENINGS[1]}\n\nI saw it last week." in shown
+
+
+def test_an_answer_is_kept_when_the_person_leaves_before_the_last_question(person):
+    person(*START, typed=["I saw it last week."])
+    _, shown = person("continue", typed=[""])
+    assert "I saw it last week." in shown
+    assert FACT in shown
+
+
+def test_a_missing_editor_is_explained(person, monkeypatch):
+    monkeypatch.setenv("EDITOR", "no-such-editor --wait")
+    code, shown = person(*START, typed=[*SAID, "e", "a"])
+    assert code == 0
+    assert "no-such-editor" in shown
+    assert "Approved." in shown
+
+
+def test_ctrl_c_anywhere_ends_without_a_traceback(person, monkeypatch):
+    def stop(_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli.searxng, "start", stop)
+    assert person("search", "start")[0] == 130

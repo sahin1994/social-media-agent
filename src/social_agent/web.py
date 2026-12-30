@@ -8,6 +8,7 @@ import httpx
 MAX_SECONDS = 20
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; page-reader)"}
 _PORTS = {"http": 80, "https": 443}
+_REAL_IPV6 = ipaddress.ip_network("2000::/3")  # all that was ever given out
 
 
 class SourceBlocked(Exception):
@@ -33,7 +34,8 @@ def check_address(address: str | httpx.URL) -> httpx.URL:
         url = httpx.URL(address)
     except httpx.InvalidURL as e:
         raise SourceBlocked("This is not a web address") from e
-    if url.scheme not in _PORTS or not url.host:
+    names = url.host.rstrip(".").split(".")
+    if url.scheme not in _PORTS or not all(0 < len(name) < 64 for name in names):
         raise SourceBlocked("This is not a web address")
     if url.port not in (None, _PORTS[url.scheme]):
         raise SourceBlocked("Only the normal ports of a website are opened")
@@ -72,7 +74,7 @@ class _OpenWeb(httpx.HTTPTransport):
 def _public_ips(url: httpx.URL) -> list[str]:
     try:
         found = socket.getaddrinfo(url.host, _PORTS[url.scheme], type=socket.SOCK_STREAM)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         raise httpx.ConnectError("The name was not found") from e
     ips = list(dict.fromkeys(str(entry[4][0]) for entry in found))
     if not all(map(_is_public, ips)):
@@ -83,4 +85,6 @@ def _public_ips(url: httpx.URL) -> list[str]:
 def _is_public(text: str) -> bool:
     ip = ipaddress.ip_address(text.partition("%")[0])
     ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.version == 6 and ip not in _REAL_IPV6:
+        return False  # old and translated forms can hold an address of the home network
     return ip.is_global and not ip.is_multicast

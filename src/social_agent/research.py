@@ -173,6 +173,8 @@ def read_all(
             return read_source(*page, client)
         except SourceBlocked as e:
             return e
+        except Exception:  # one strange page must not end the run
+            return SourceBlocked("The page could not be read")
 
     with ThreadPoolExecutor(PAGES_AT_ONCE) as pool:
         return list(pool.map(read, pages))

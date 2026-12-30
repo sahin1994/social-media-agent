@@ -28,7 +28,7 @@ from social_agent.claims import Claim, check, list_claims, split_draft, with_con
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.profile import PrivateName, Profile, find_names
 from social_agent.record import Kind, Recorder, Step
-from social_agent.research import Note, Status, decide, read_all, take_notes
+from social_agent.research import Note, SourceNotes, Status, decide, read_all, take_notes
 from social_agent.review import Post, ReplyError, apply, names_left, why_not
 from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
@@ -45,6 +45,8 @@ FOR_RESEARCH = 6  # the other searches are kept for claims with no match
 MAX_SOURCES = 5
 MAX_PAGES = 12
 MAX_TURNS = 10
+MAX_IDEA = 2000  # characters
+MAX_ANSWER = 3000
 
 
 class Stopped(Exception):
@@ -122,12 +124,17 @@ class Agent:
                 check_address(link)
             except SourceBlocked as e:
                 raise ReplyError(f"{link}: {e.reason}") from e
+        if len(idea) > MAX_IDEA:
+            raise ReplyError(f"The idea is too long. At most {MAX_IDEA} characters can be used")
+        own_links = list(dict.fromkeys(own_links))
+        links = [link for link in dict.fromkeys(links) if link not in own_links]
         run = self.store.new_run(idea.strip(), links, own_links)
         return run.id, self.go_on(run.id)
 
     def go_on(self, run_id: str, reply: dict[str, Any] | None = None) -> Waiting | None:
         """Answer what the run waits for, or carry on a run that was stopped."""
         run = self.store.run(run_id)
+        run_id = run.id
         waiting = self.waiting(run_id)
         if waiting:
             if reply is None:
@@ -161,6 +168,8 @@ class Agent:
             answers = reply.get("answers")
             if not isinstance(answers, list) or not all(isinstance(a, str) for a in answers):
                 raise ReplyError("The run is waiting for your answers")
+            if any(len(a) > MAX_ANSWER for a in answers):
+                raise ReplyError(f"An answer is too long. Use at most {MAX_ANSWER} characters")
         else:
             state = self._graph.get_state(_config(run_id)).values
             self._apply(state, reply)
@@ -257,7 +266,12 @@ class Agent:
         [source] = self.store.sources(state["run_id"], [page["id"]])
         why = "To find the sentences that matter for the idea"
         with self._step(state, "Take notes", "AI model", why, page["title"]) as step:
-            found = take_notes(state["idea"], source, self.model)
+            try:
+                found = take_notes(state["idea"], source, self.model)
+            except ModelUnavailable:
+                raise
+            except ModelError as e:
+                found = SourceNotes(why=f"The model could not read it: {e}", notes=[])
             step.output = found.model_dump()
         # A link the person gave is kept anyway: claims can still be checked against it
         run = self.store.run(state["run_id"])
@@ -392,7 +406,8 @@ class Agent:
         claim = post.claims[index]
         words = words_of(state["idea"], [*state["answers"], *post.typed])
         own = [p["id"] for p in state.get("kept", []) if p["own"]]
-        opened, more = list(state.get("opened", [])), list[Page]()
+        kept = state.get("kept", [])
+        opened, closed, more = list(state.get("opened", [])), list[str](), list[Page]()
         why = "An experience must be yours" if claim.kind == "own" else "A fact needs a source"
 
         with self._step(state, "Check a claim", "AI model", why, claim.text) as step:
@@ -402,8 +417,16 @@ class Agent:
                     found = self._searcher.run(state["run_id"], text, MAX_SEARCHES, step.sent)
                 except (SearchBlocked, PrivateName) as e:
                     return [], [str(e)]
-                pages = [_page(r.url, r.title) for r in found.results if r.url not in opened][:2]
+                kept_ids = {p["id"] for p in kept}
+                pages = [_page(r.url, r.title) for r in found.results]
+                saved = {s.id for s in self._sources(state, pages)}
+                # A page read for something else may answer this. A blocked one is not tried again
+                pages = [
+                    p for p in pages
+                    if p["id"] not in kept_ids and (p["id"] in saved or p["url"] not in opened)
+                ][:2]  # fmt: skip
                 sources, problems = self._fetch(state, pages, step)
+                closed.extend(problems)
                 opened.extend(p["url"] for p in pages)
                 more.extend(p for p in pages if p["id"] in {s.id for s in sources})
                 return sources, problems
@@ -421,8 +444,12 @@ class Agent:
         post.claims[index] = claim
         # A page found for one claim is kept if it says something about it
         quoted = {q.source_id for q in claim.quotes}
-        kept = [*state.get("kept", []), *(p for p in more if p["id"] in quoted)]
-        return {"post": post.model_dump(mode="json"), "opened": opened, "kept": kept}
+        return {
+            "post": post.model_dump(mode="json"),
+            "opened": list(dict.fromkeys(opened)),
+            "blocked": list(dict.fromkeys([*state.get("blocked", []), *closed])),
+            "kept": [*kept, *(p for p in more if p["id"] in quoted)],
+        }
 
     def _review(self, state: RunState) -> RunState:
         post = Post(**state["post"])

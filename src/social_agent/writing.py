@@ -7,13 +7,14 @@ from typing import ClassVar
 import httpx
 from pydantic import BaseModel
 
-from social_agent.model import Model, ModelError
+from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.passages import NO_TAGS
 from social_agent.profile import Profile
 from social_agent.research import Note
 from social_agent.sources import Source
 
 MAX_CHARS = 1300
+MAX_FACTS = 20_000  # characters, for all sources together
 _SELF = re.compile(
     r"(?<!phase )(?<!part )(?<!type )(?<!level )(?<!class )\bI\b(?!/)"
     r"|\b(?:[Mm]y|[Mm]yself|[Mm]ine|[Mm]e|[Ww]e|[Uu]s|[Oo]urs?|[Oo]urselves)\b"
@@ -62,6 +63,9 @@ The person said nothing about their own experience. Do not use "I", "we", "my" o
 not state an opinion as theirs."""
 
 
+PLAIN_QUESTIONS = ["What did you see or do yourself about this?", "What do you think about it?"]
+
+
 class Questions(BaseModel):
     example: ClassVar[str] = '{"questions": ["...?", "...?"]}'
 
@@ -82,11 +86,13 @@ def speaks_of_self(text: str) -> bool:
 def write_questions(
     idea: str, notes: Sequence[Note], sources: Sequence[Source], model: Model
 ) -> list[str]:
-    answer = model.ask(_ASK.format(idea=idea, notes=_facts(notes, sources)), Questions)
-    questions = [q.strip() for q in answer.questions if q.strip()][:3]
-    if not questions:
-        raise ModelError("The model wrote no questions")
-    return questions
+    try:
+        answer = model.ask(_ASK.format(idea=idea, notes=_facts(notes, sources)), Questions)
+    except ModelUnavailable:
+        raise
+    except ModelError:
+        return PLAIN_QUESTIONS
+    return [q.strip() for q in answer.questions if q.strip()][:3] or PLAIN_QUESTIONS
 
 
 def write_draft(
@@ -106,7 +112,7 @@ def write_draft(
         "rules": _part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
         "samples": _part(
             "Posts the person wrote before. Copy how they sound, not what they say",
-            [f"<post>\n{s.translate(NO_TAGS)}\n</post>" for s in profile.samples[:3]],
+            [f"<post>\n{s[:2000].translate(NO_TAGS)}\n</post>" for s in profile.samples[:3]],
         ),
     }
     draft = _clean(model.ask(_WRITE.format(**parts, again=""), Draft))
@@ -117,9 +123,9 @@ def write_draft(
         )
         draft = _clean(model.ask(_WRITE.format(**parts, again=again), Draft))
         problems = _problems(draft, said)
-    if len(set(draft.openings)) < 3:
-        raise ModelError("The model did not write three openings")
-    draft.openings = draft.openings[:3]
+    if not draft.body:
+        raise ModelError("The model wrote no text")
+    draft.openings = list(dict.fromkeys(draft.openings))[:3] or [idea]
     return draft, problems
 
 
@@ -163,9 +169,21 @@ def _facts(notes: Sequence[Note], sources: Sequence[Source]) -> str:
         facts = [" ".join(q.text for q in n.quotes) for n in notes if n.source_id in ids]
         if facts:
             sites = " and ".join(dict.fromkeys(httpx.URL(s.url).host for s in same))
+            facts = _within(facts, MAX_FACTS // len(works))
             inside = "\n".join([f"Title: {same[0].title} ({sites})", *(f"- {f}" for f in facts)])
             boxes.append(f"<source>\n{inside.translate(NO_TAGS)}\n</source>")
     return "\n".join(boxes) or "none were found"
+
+
+def _within(facts: list[str], room: int) -> list[str]:
+    """The first facts that fit, so that the question never gets too long for the model."""
+    kept = []
+    for fact in facts:
+        room -= len(fact)
+        if room < 0:
+            break
+        kept.append(fact)
+    return kept
 
 
 def _part(title: str, lines: list[str]) -> str:

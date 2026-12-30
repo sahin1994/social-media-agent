@@ -9,6 +9,13 @@ from urllib.parse import unquote
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 _UNSEEN = re.compile("[\u00ad\u200b-\u200d\u2060\ufeff]")  # signs with no width
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u0060\u00b4", "'"))
+_BREAK = "\x1f"
+_CAPITAL, _SMALL = "A-Z\u00c0-\u00de", "a-z\u00df-\u00ff"
+# Inside AcmeCorp and ACMECorp a new word begins at the C
+_NEW_WORD = re.compile(
+    rf"(?<=[{_SMALL}0-9])(?=[{_CAPITAL}])|(?<=[{_CAPITAL}])(?=[{_CAPITAL}][{_SMALL}])"
+)
 
 
 class ProfileError(Exception):
@@ -17,7 +24,8 @@ class ProfileError(Exception):
 
 class PrivateName(Exception):
     def __init__(self, names: list[str]):
-        super().__init__(f"It contains a private name: {', '.join(names)}")
+        # Not which one: this text can reach the model
+        super().__init__("It contains a name from your private list")
         self.names = names
 
 
@@ -45,13 +53,19 @@ def find_names(text: str, names: Iterable[str]) -> list[str]:
 
 
 def _pattern(name: str) -> re.Pattern[str] | None:
-    words = _plain(name).split()
+    words = [w for w in re.split(rf"[\s_'.{_BREAK}-]+", _plain(name)) if w]
     if not words:
         return None
     # "Acme Corp" is also written as acme-corp, acme_corp and #AcmeCorp
-    joined = r"[\s_+-]*".join(map(re.escape, words))
-    return re.compile(rf"(?<![^\W_]){joined}(?![^\W_])")
+    spelled = (f"{_BREAK}?".join(map(re.escape, word)) for word in words)
+    joined = rf"[\s_+'.{_BREAK}-]*".join(spelled)
+    many = "s?" if len(name) > 3 and name[-1].isalpha() else ""  # "two Acmes"
+    return re.compile(rf"(?<![^\W_]){joined}{many}(?![^\W_])")
 
 
 def _plain(text: str) -> str:
-    return _UNSEEN.sub("", unicodedata.normalize("NFKC", text)).casefold()
+    """Small letters without accents, with a sign where a new word begins inside a word."""
+    text = _UNSEEN.sub("", unicodedata.normalize("NFKC", text)).translate(_APOSTROPHES)
+    text = _NEW_WORD.sub(_BREAK, text)
+    parts = unicodedata.normalize("NFD", text.casefold())
+    return "".join(c for c in parts if unicodedata.category(c) != "Mn")

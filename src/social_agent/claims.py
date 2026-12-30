@@ -7,7 +7,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel
 
 from social_agent.check import Check, Verdict, check_claim
-from social_agent.model import Model
+from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.numbers import find_numbers
 from social_agent.own_words import check_own_words
 from social_agent.passages import NO_TAGS, SENTENCE_END, Quote, find_passages, split_source
@@ -123,7 +123,12 @@ def list_claims(
     prompt = _SORT.format(
         said="\n".join(f"- {s}" for s in said) or "- nothing", sentences=numbered
     ).translate(NO_TAGS)
-    kinds = {s.number: s.kind for s in model.ask(prompt, Kinds).sentences}
+    try:
+        kinds = {s.number: s.kind for s in model.ask(prompt, Kinds).sentences}
+    except ModelUnavailable:
+        raise
+    except ModelError:  # then every sentence is checked
+        kinds = {i: "own" if speaks_of_self(p) else "fact" for i, p in enumerate(pieces, 1)}
 
     claims: list[Claim] = []
     for i, (context, piece) in enumerate(keys):
@@ -160,11 +165,7 @@ def check(
     def ask(among: Sequence[Source]) -> Check:
         return check_claim(claim.text, list(among), model, context=claim.before)
 
-    if words and (quote := _said_exactly(claim.text, words)):
-        found = Check(
-            claim=claim.text, verdict=Verdict.YOUR_WORDS, reason="You said it", quotes=[quote]
-        )
-    elif claim.kind == "own":
+    if claim.kind == "own":
         found = _own(claim, words, sources, own_sources, model)
     else:
         found = _fact(claim.text, ask, sources, blocked, find_more)
@@ -174,13 +175,14 @@ def check(
 
 
 def _said_exactly(text: str, words: Source) -> Quote | None:
-    """What the person said about themselves needs no other source. A number still does."""
-    if not speaks_of_self(text) or find_numbers(text):
+    """A whole sentence of the person. "I doubt we saved time" does not say "we saved time"."""
+    if not speaks_of_self(text):
         return None
-    wanted = _bare(text)
-    pages = (p for p in words.pages if f" {wanted} " in f" {_bare(p.text)} ")
-    page = next(pages, None)
-    return Quote(text=page.text, source_id=words.id, page=page.number) if page else None
+    for page in words.pages:
+        for sentence in split_draft(page.text):
+            if _bare(sentence) == _bare(text) and not sentence.endswith("?"):
+                return Quote(text=sentence, source_id=words.id, page=page.number)
+    return None
 
 
 def _bare(text: str) -> str:
@@ -194,6 +196,10 @@ def _own(
     own_sources: Sequence[Source],
     model: Model,
 ) -> Check:
+    if words and (quote := _said_exactly(claim.text, words)):
+        return Check(
+            claim=claim.text, verdict=Verdict.YOUR_WORDS, reason="You said it", quotes=[quote]
+        )
     said = check_own_words(claim.text, words, model, claim.before) if words else None
     if said and said.verdict != Verdict.DOESNT_MATCH:
         return said

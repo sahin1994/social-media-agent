@@ -332,16 +332,11 @@ def test_a_source_of_others_never_shows_an_experience(claim):
     assert done.result == Verdict.DOESNT_MATCH
 
 
-@pytest.mark.parametrize(
-    ("text", "result"),
-    [
-        ("Most failures I see are repeated fixes.", Verdict.YOUR_WORDS),
-        ("Most failures are repeated fixes.", Verdict.NOT_FOUND),  # says nothing about them
-        ("I read that 62% fail.", Verdict.NOT_FOUND),  # a number needs a source
-    ],
-)
-def test_a_fact_about_the_person_in_their_exact_words_is_theirs(text, result):
-    said = "most failures I see are repeated fixes. Most failures are repeated fixes. "
-    words = words_of(said + "I read that 62% fail.", [])
+def test_a_whole_sentence_about_the_person_needs_no_model():
+    words = words_of("most failures I see are repeated fixes. And more.", [])
+    judge = Judge()
+    text = "Most failures I see are repeated fixes."
+    done, _ = run(Claim(text=text, kind="own"), judge, [A], words=words)
+    assert (done.result, judge.prompts) == (Verdict.YOUR_WORDS, [])
     done, _ = run(fact(text), Judge(), [A], words=words)
-    assert done.result == result
+    assert done.result == Verdict.NOT_FOUND  # an outside fact needs a source, whoever says it

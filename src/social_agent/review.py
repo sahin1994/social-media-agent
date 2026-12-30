@@ -1,5 +1,6 @@
 """What a person can do with a finished draft: edit it, settle its claims, approve it."""
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -50,13 +51,23 @@ def apply(
     post: Post, reply: dict[str, Any], never_mention: Sequence[str], titles: dict[str, str]
 ) -> Post:
     """The post after the reply. Every change of the text cancels an approval."""
+    if reply.get("shown", post.text) != post.text:
+        raise ReplyError("The post was changed in another window. Look at it again first")
     match reply:
         case {"do": "edit", "text": str(text)}:
             if not text.strip():
                 raise ReplyError("The post would be empty")
-            new = set(split_draft(text)) - set(split_draft(post.text))
-            typed = [*post.typed, *(p for p in split_draft(text) if p in new)]
-            return _changed(post, text.strip(), typed=typed)
+            if text.strip() == post.text:
+                return post
+            return _changed(post, text.strip(), typed=[*post.typed, *_typed(post.text, text)])
+        case {"do": "check_again"}:
+            claims = [
+                c.model_copy(update={"result": None})
+                if c.open and c.result == Verdict.COULDNT_CHECK
+                else c
+                for c in post.claims
+            ]
+            return post.model_copy(update={"claims": claims})
         case {"do": "open_with", "number": int(number)}:
             return _open_with(post, number)
         case {"do": "settle", "claim": int(number), "how": str(how)}:
@@ -72,6 +83,17 @@ def apply(
                 raise ReplyError(". ".join(reasons))
             return post.model_copy(update={"approved": True})
     raise ReplyError(f"This cannot be done: {reply}")
+
+
+def _typed(old: str, new: str) -> list[str]:
+    """Sentences with a word of the person. Correcting a comma does not make a sentence theirs."""
+    before, after = split_draft(old), split_draft(new)
+    replaced = {w for p in before if p not in after for w in _words(p)}
+    return [p for p in after if p not in before and set(_words(p)) - replaced]
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
 
 
 def _open_with(post: Post, number: int) -> Post:
@@ -101,7 +123,12 @@ def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str])
         return _changed(post, text)
     if how == "guess":
         done = {"kind": "own", "result": Verdict.YOUR_WORDS, "reason": "Marked as your guess"}
-        return _reworded(post, index, GUESS + claim.text, {**done, "quotes": [], "settled": how})
+        return _reworded(
+            post,
+            index,
+            GUESS + claim.text.removeprefix(GUESS),
+            {**done, "quotes": [], "settled": how},
+        )
     if how == "source":
         if not claim.quotes:
             raise ReplyError("No source says anything about this claim")
@@ -121,8 +148,15 @@ def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str])
 
 def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
     """Put other words in the place of a claim, and keep the result that comes with them."""
+    words = words.strip()
+    words = words[:1].upper() + words[1:]
+    if not words.endswith((".", "!", "?")):
+        words += "."
     changed = _changed(post, _replace(post.text, index, words))
-    keys = with_context(split_draft(changed.text))
+    old, pieces = split_draft(post.text), split_draft(changed.text)
+    if pieces != [*old[:index], *split_draft(words), *old[index + 1 :]]:
+        return changed  # the words ran into another sentence, so it is all checked again
+    keys = with_context(pieces)
     new = range(index, index + len(split_draft(words)))
     kind = done.get("kind", post.claims[index].kind)
     settled = [

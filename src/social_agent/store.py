@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS steps (
 CREATE TABLE IF NOT EXISTS sources (run_id INTEGER, id TEXT, source TEXT, PRIMARY KEY (run_id, id));
 CREATE TABLE IF NOT EXISTS searches (
     at REAL, run_id INTEGER, query TEXT, engine TEXT, results TEXT);
+CREATE TABLE IF NOT EXISTS answers (run_id INTEGER PRIMARY KEY, answers TEXT);
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
 
@@ -57,6 +58,8 @@ class SavedStep(BaseModel):
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.touch(mode=0o600)
+        path.chmod(0o600)  # the files SQLite puts next to it get the same rights
         self.path = path
         self._lock = Lock()
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
@@ -106,9 +109,18 @@ class Store:
             "WHERE id = ?", id,
         )  # fmt: skip
 
+    def keep_answers(self, id: str, answers: list[str]) -> None:
+        """Answers given so far, before the last question is answered."""
+        self._do("REPLACE INTO answers VALUES (?, ?)", id, json.dumps(answers))
+
+    def kept_answers(self, id: str) -> list[str]:
+        rows = self._do("SELECT answers FROM answers WHERE run_id = ?", id)
+        return json.loads(rows[0]["answers"]) if rows else []
+
     def delete_run(self, id: str) -> None:
-        for table, key in (("runs", "id"), ("steps", "run_id"), ("sources", "run_id")):
-            self._do(f"DELETE FROM {table} WHERE {key} = ?", id)
+        self._do("DELETE FROM runs WHERE id = ?", id)
+        for table in ("steps", "sources", "answers"):
+            self._do(f"DELETE FROM {table} WHERE run_id = ?", id)
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
         self._do("PRAGMA wal_checkpoint(TRUNCATE)")
