@@ -52,8 +52,11 @@ class OllamaModel:
     def ask[T: BaseModel](self, prompt: str, answer: type[T]) -> T:
         schema = answer.model_json_schema()
         # Some models ignore "format" when thinking is off, so the form is also asked for in words
-        prompt += "\n\nAnswer with JSON only, no other text. It must fit this schema:\n"
-        prompt += json.dumps(schema)
+        if example := getattr(answer, "example", ""):
+            prompt += f"\n\nAnswer with JSON only, no other text, in this form:\n{example}"
+        else:
+            prompt += "\n\nAnswer with JSON only, no other text. It must fit this schema:\n"
+            prompt += json.dumps(schema)
         if len(prompt) > MAX_PROMPT:
             raise ModelError(f"The question was too long for {self.name}")
         # At temperature 0 a repeated question gets the same answer, so the second try differs

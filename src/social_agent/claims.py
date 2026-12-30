@@ -2,15 +2,16 @@
 
 import re
 from collections.abc import Callable, Sequence
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel
 
 from social_agent.check import Check, Verdict, check_claim
 from social_agent.model import Model
 from social_agent.numbers import find_numbers
+from social_agent.own_words import check_own_words
 from social_agent.passages import NO_TAGS, SENTENCE_END, Quote, find_passages, split_source
-from social_agent.sources import Source
+from social_agent.sources import Page, Source
 from social_agent.web import SourceBlocked
 from social_agent.writing import speaks_of_self
 
@@ -52,6 +53,10 @@ class Labeled(BaseModel):
 
 
 class Kinds(BaseModel):
+    example: ClassVar[str] = (
+        '{"sentences": [{"number": 1, "kind": "own"}, {"number": 2, "kind": "fact"}]}'
+    )
+
     sentences: list[Labeled]
 
 
@@ -76,6 +81,12 @@ class Claim(BaseModel):
         """The person still has to do something about it."""
         clear = self.result in (Verdict.SUPPORTED, Verdict.YOUR_WORDS)
         return self.kind != "other" and not clear and not self.settled
+
+
+def words_of(idea: str, said: Sequence[str]) -> Source:
+    """What the person said, in the form of a source. The idea is page 1."""
+    pages = [Page(number=i, text=text) for i, text in enumerate([idea, *said], 1)]
+    return Source(id="you", title="What you said", url="", pages=pages)
 
 
 def split_draft(text: str) -> list[str]:
@@ -138,7 +149,7 @@ def check(
         return check_claim(claim.text, list(among), model, context=claim.before)
 
     if claim.kind == "own":
-        found = _own(ask, words, own_sources)
+        found = _own(claim, words, own_sources, model)
     else:
         found = _fact(claim.text, ask, sources, blocked, find_more)
     return claim.model_copy(
@@ -146,22 +157,17 @@ def check(
     )
 
 
-def _own(
-    ask: Callable[[Sequence[Source]], Check], words: Source | None, own_sources: Sequence[Source]
-) -> Check:
-    checks = [ask(among) for among in ([words] if words else [], own_sources) if among]
-    for found in checks:
-        if found.verdict == Verdict.SUPPORTED:
-            return found.model_copy(update={"verdict": Verdict.YOUR_WORDS, "reason": "You said it"})
-    for found in checks:
-        if found.verdict == Verdict.COULDNT_CHECK:
-            return found
-    why = next((c.reason for c in checks if c.verdict == Verdict.DOESNT_MATCH), "")
-    return Check(
-        claim="",
-        verdict=Verdict.DOESNT_MATCH,
-        reason=f"You didn't say this{f': {why}' if why else ''}",
-        quotes=[q for c in checks for q in c.quotes],
+def _own(claim: Claim, words: Source | None, own_sources: Sequence[Source], model: Model) -> Check:
+    said = check_own_words(claim.text, words, model, claim.before) if words else None
+    if said and said.verdict != Verdict.DOESNT_MATCH:
+        return said
+    if own_sources:
+        shown = check_claim(claim.text, list(own_sources), model, context=claim.before)
+        if shown.verdict == Verdict.SUPPORTED:
+            reason = "Your own source shows it"
+            return shown.model_copy(update={"verdict": Verdict.YOUR_WORDS, "reason": reason})
+    return said or Check(
+        claim=claim.text, verdict=Verdict.DOESNT_MATCH, reason="You didn't say this"
     )
 
 

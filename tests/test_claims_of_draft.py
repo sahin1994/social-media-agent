@@ -2,8 +2,9 @@ import pytest
 from helpers import source
 
 from social_agent.check import Finding, Findings, Verdict, check_claim
-from social_agent.claims import Claim, Kinds, Labeled, check, list_claims, split_draft
+from social_agent.claims import Claim, Kinds, Labeled, check, list_claims, split_draft, words_of
 from social_agent.model import ModelUnavailable
+from social_agent.own_words import Compared, check_own_words
 from social_agent.web import SourceBlocked
 
 DRAFT = """Agents repeat fixes.
@@ -38,6 +39,10 @@ class Judge:
 
     def ask(self, prompt, answer):
         self.prompts.append(prompt)
+        if answer is Compared:
+            said = self.relations.get("you") == "same"
+            new = "" if said else "for a year"
+            return Compared(sentences=[1], new_words=new, answer="yes" if said else "no")
         found, number = [], 0
         for box in prompt.split("Sources:\n<source>")[-1].split("<source>"):
             title = box.split("Title: ")[1].split("\n")[0]
@@ -64,6 +69,10 @@ def test_every_piece_is_an_exact_part_of_the_draft():
     assert split_draft("no end sign\nnext line, vs. 45% and 3.5 more") == [
         "no end sign",
         "next line, vs. 45% and 3.5 more",
+    ]
+    assert split_draft("In the U.S. 62% agree. So it is.") == [
+        "In the U.S. 62% agree.",
+        "So it is.",
     ]
 
 
@@ -235,3 +244,62 @@ def test_a_missing_model_stops_the_work():
 
     with pytest.raises(ModelUnavailable):
         run(fact(), Gone(), [A])
+
+
+class Compares:
+    name = "compares"
+
+    def __init__(self, sentences, new_words="", answer="yes"):
+        self.answer = Compared(sentences=sentences, new_words=new_words, answer=answer)
+
+    def ask(self, prompt, answer):
+        return self.answer if answer is Compared else Findings(findings=self.findings)
+
+    findings = ()
+
+
+@pytest.mark.parametrize(
+    ("text", "answer", "verdict"),
+    [
+        ("I saw a fix come back.", Compares([1]), Verdict.YOUR_WORDS),
+        ("I saw a fix come back.", Compares([1], "(empty)"), Verdict.YOUR_WORDS),
+        ("I saw a fix come back.", Compares([1], "last week"), Verdict.YOUR_WORDS),
+        ("I saw a fix come back.", Compares([1], "come back"), Verdict.DOESNT_MATCH),
+        ("I saw a fix come back.", Compares([1], answer="no"), Verdict.DOESNT_MATCH),
+        ("I saw a fix come back.", Compares([]), Verdict.DOESNT_MATCH),
+        ("I saw a fix come back.", Compares([9]), Verdict.DOESNT_MATCH),
+        # Naming the whole sentence or "I think" names nothing new
+        ("I think fixes come back.", Compares([1], "I think"), Verdict.YOUR_WORDS),
+        ("I saw a fix.", Compares([1], "I saw a fix."), Verdict.YOUR_WORDS),
+        # Code compares the numbers, whatever the model says
+        ("I saw 40 fixes come back.", Compares([1]), Verdict.DOESNT_MATCH),
+    ],
+)
+def test_nothing_may_be_added_to_the_words_of_a_person(text, answer, verdict):
+    assert check_own_words(text, YOU, answer).verdict == verdict
+
+
+def test_a_no_without_any_new_words_is_asked_in_another_way():
+    model = Compares([1], answer="no")
+    model.findings = [Finding(sentences=[1], difference="", relation="same")]
+    assert check_own_words("I saw a fix.", YOU, model).verdict == Verdict.YOUR_WORDS
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "verdict"),
+    [
+        ("I am slower with tools.", [1], Verdict.DOESNT_MATCH),
+        ("I am slower with tools.", [2], Verdict.YOUR_WORDS),
+        ("In my view, tools make people slower.", [1], Verdict.YOUR_WORDS),
+        ("I think tools make people slower.", [1], Verdict.YOUR_WORDS),
+    ],
+)
+def test_a_general_idea_is_not_an_experience(text, said, verdict):
+    words = words_of("Tools make people slower.", ["Slower with tools, every time."])
+    assert check_own_words(text, words, Compares(said)).verdict == verdict
+
+
+def test_an_idea_told_in_the_first_person_is_an_experience():
+    words = words_of("I got slower with tools.", [])
+    done = check_own_words("I am slower with tools.", words, Compares([1]))
+    assert done.verdict == Verdict.YOUR_WORDS

@@ -1,0 +1,76 @@
+[
+  {
+    "said": [
+      "AI coding assistants can make experienced developers slower, even when they feel faster.",
+      "I noticed I spend more time reading and fixing what the assistant wrote than I expected.",
+      "I still use it for tests and small scripts."
+    ],
+    "sentences": [
+      [
+        "I'm slower with an assistant, not faster.",
+        false
+      ],
+      [
+        "I still use it for tests and small scripts, where the stakes are lower.",
+        false
+      ],
+      [
+        "I still reach for it when I write tests or a small script.",
+        true
+      ],
+      [
+        "Reading and fixing the assistant's code takes me more time than I expected.",
+        true
+      ],
+      [
+        "It felt like I was moving faster.",
+        false
+      ],
+      [
+        "I measured my own work for a month.",
+        false
+      ]
+    ]
+  },
+  {
+    "said": [
+      "Dashboards get built and then nobody opens them.",
+      "We had 14 dashboards and I checked the logs: 3 were opened in the last month.",
+      "We deleted the rest, and nobody complained."
+    ],
+    "sentences": [
+      [
+        "We had 14 dashboards, and only 3 had been opened in the last month.",
+        true
+      ],
+      [
+        "We deleted the others, and not one person complained.",
+        true
+      ],
+      [
+        "I checked the logs to see which ones people open.",
+        true
+      ],
+      [
+        "We deleted 9 of them.",
+        false
+      ],
+      [
+        "Deleting them saved us money.",
+        false
+      ],
+      [
+        "Everyone thanked me for it.",
+        false
+      ],
+      [
+        "I regret that I did not do it earlier.",
+        false
+      ],
+      [
+        "In my view, most dashboards are built and never opened.",
+        true
+      ]
+    ]
+  }
+]

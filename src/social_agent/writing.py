@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from typing import ClassVar
 
 import httpx
 from pydantic import BaseModel
@@ -62,10 +63,14 @@ not state an opinion as theirs."""
 
 
 class Questions(BaseModel):
+    example: ClassVar[str] = '{"questions": ["...?", "...?"]}'
+
     questions: list[str]
 
 
 class Draft(BaseModel):
+    example: ClassVar[str] = '{"openings": ["...", "...", "..."], "body": "...\\n\\n..."}'
+
     openings: list[str]
     body: str
 

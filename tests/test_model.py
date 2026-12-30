@@ -1,10 +1,14 @@
 import json
+from typing import ClassVar
 
 import httpx
 import pytest
 from pydantic import BaseModel
 
+from social_agent.claims import Kinds
 from social_agent.model import ModelError, ModelUnavailable, OllamaModel
+from social_agent.research import Action, SectionNotes
+from social_agent.writing import Draft, Questions
 
 
 class Word(BaseModel):
@@ -130,3 +134,23 @@ def test_unpacks_an_answer_that_copies_the_shape_of_the_schema():
     m, sent = ollama('{"properties": {"word": "yes"}, "type": "object"}')
     assert m.ask("Hello", Word) == Word(word="yes")
     assert len(sent) == 1
+
+
+class Shown(BaseModel):
+    example: ClassVar[str] = '{"words": ["first", "second"]}'
+    words: list[str]
+
+
+def test_shows_an_example_instead_of_the_schema_if_there_is_one():
+    # A small model sometimes copies a nested schema instead of filling it in
+    m, sent = ollama('{"words": ["a"]}')
+    m.ask("Hello", Shown)
+    [message] = sent[0]["messages"]
+    assert Shown.example in message["content"]
+    assert "properties" not in message["content"]
+    assert "properties" in sent[0]["format"]
+
+
+@pytest.mark.parametrize("kind", [Action, SectionNotes, Questions, Draft, Kinds])
+def test_every_example_fits_its_form(kind):
+    kind.model_validate_json(kind.example)

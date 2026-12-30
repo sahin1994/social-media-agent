@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal
+from typing import ClassVar, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -68,6 +68,10 @@ Title: {title}
 
 
 class Action(BaseModel):
+    example: ClassVar[str] = (
+        '{"why": "one short sentence", "tool": "search_web", "query": "a few words", "results": []}'
+    )
+
     why: str
     tool: Literal["search_web", "read_pages", "finish"]
     query: str = ""
@@ -112,6 +116,10 @@ class Picked(BaseModel):
 
 
 class SectionNotes(BaseModel):
+    example: ClassVar[str] = (
+        '{"why": "one short sentence", "notes": [{"sentences": [4]}, {"sentences": [9, 10]}]}'
+    )
+
     why: str
     notes: list[Picked]
 

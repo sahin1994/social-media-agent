@@ -1,0 +1,46 @@
+[
+  {
+    "said": [
+      "Small teams should write fewer design documents.",
+      "Last year I moved our reports from a nightly job to a queue.",
+      "It took me three weeks, and the hardest part was finding who used the old files.",
+      "I would do it again."
+    ],
+    "sentences": [
+      ["Last year I moved our reports off a nightly job and onto a queue.", true],
+      ["The move took me three weeks.", true],
+      ["The hard part was not the code, it was finding out who used the old files.", false],
+      ["For me the hardest part was working out who relied on the old files.", true],
+      ["I'd make the same choice today.", true],
+      ["It took me three months.", false],
+      ["Our reports are now ten times faster.", false],
+      ["I moved our reports to a queue because the nightly job kept failing.", false],
+      ["I have stopped writing design documents.", false],
+      ["I think small teams write too many design documents.", true],
+      ["My team loved the change.", false],
+      ["I would do it again, but with a better plan.", false]
+    ]
+  },
+  {
+    "said": [
+      "Open models are good enough for most office work.",
+      "I tried one on my laptop for sorting support mail, and it got most of them right.",
+      "I was surprised by how badly it handled sarcasm.",
+      "I don't trust it to answer customers."
+    ],
+    "sentences": [
+      ["I tried an open model on my own laptop to sort support mail.", true],
+      ["It sorted most of the mail correctly.", true],
+      ["Sarcasm was where it surprised me, and not in a good way.", true],
+      ["I would not let it reply to customers.", true],
+      ["It got 90% of them right.", false],
+      ["I run it in production every day.", false],
+      ["I was surprised by how fast it was.", false],
+      ["I don't trust it to answer customers, because it makes up refunds.", false],
+      ["I believe open models can handle most office work.", true],
+      ["I have replaced our paid service with it.", false],
+      ["After months of testing, I trust it for sorting.", false],
+      ["I tried it on my laptop, and it got most of the support mail right.", true]
+    ]
+  }
+]
