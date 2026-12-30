@@ -110,6 +110,11 @@ def test_a_difference_is_kept_even_when_the_model_says_same():
     assert check_claim("Agents are popular", [STUDY], m).difference == "maybe only in 2024"
 
 
+def test_the_word_empty_is_not_a_reason():
+    c = check_claim("Agents sleep", [STUDY], says("different", "Agents are", difference="(empty)"))
+    assert c.reason == "The source says something else"
+
+
 def test_at_most_three_sentences_of_a_source_count():
     s = source("We follow 62 runs. It rained. Lunch was late. Agents slept. All of it was fun.")
     m = says("same", "It rained", "Lunch", "Agents slept", "All of it", "We follow 62 runs")

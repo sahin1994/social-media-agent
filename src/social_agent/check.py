@@ -212,4 +212,6 @@ def _missing(claim: str, quotes: list[Quote], titles: dict[str, str]) -> list[Nu
 
 
 def _joined(notes: Iterable[str]) -> str:
-    return "; ".join(dict.fromkeys(filter(None, notes)))
+    # Models sometimes write "(empty)" when they were asked to leave it empty
+    kept = (n.strip() for n in notes if n.strip("() .").lower() not in ("", "empty", "none"))
+    return "; ".join(dict.fromkeys(kept))
