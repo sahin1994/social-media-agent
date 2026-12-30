@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Link } from "react-router";
 import { type Claim, type Draft, useStatus } from "../api";
 import { Icon } from "../icons";
-import { Title } from "../parts";
+import { Problem, Title } from "../parts";
 import { count, paragraphs, readable } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
@@ -35,10 +35,10 @@ export function DraftScreen() {
 }
 
 function Review({ draft }: { draft: Draft }) {
-  const { post, act, busy } = usePostFrame();
+  const { id, post, act, busy } = usePostFrame();
   const { data: status } = useStatus();
   const [picked, setPicked] = useState<number | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => keptEdit(id) !== null);
   const paper = useRef<HTMLDivElement>(null);
   const yourTurn = post.wants === "review" && !busy;
   const max = status?.max_chars ?? 1300;
@@ -47,7 +47,7 @@ function Review({ draft }: { draft: Draft }) {
   // After every change the next open claim is shown
   useEffect(() => setPicked(firstOpen === undefined ? null : firstOpen - 1), [draft.text, firstOpen]);
 
-  const tell = (reply: object) => act("reply", { ...reply, shown: draft.text });
+  const tell = (reply: object) => act("reply", { shown: draft.text, ...reply });
   const pick = (i: number, from: "text" | "note") => {
     setPicked(i);
     const other = document.getElementById(from === "text" ? `note-${i}` : `claim-${i}`);
@@ -56,6 +56,11 @@ function Review({ draft }: { draft: Draft }) {
   const next = () => {
     const after = draft.open.find((n) => n - 1 > (picked ?? -1)) ?? firstOpen;
     if (after) pick(after - 1, "text");
+  };
+  const closeEditor = () => {
+    keepEdit(id, null);
+    setEditing(false);
+    setTimeout(() => paper.current?.focus()); // or the keyboard would start at the top again
   };
   const checking = draft.claims.filter((c) => c.kind !== "other" && !c.result).length;
   const ready = draft.claims.length > 0 && checking === 0 && post.doing !== "running";
@@ -80,6 +85,7 @@ function Review({ draft }: { draft: Draft }) {
           </p>
         </div>
         <AgentNow />
+        <Problem>{draft.not_changed}</Problem>
         <Problems draft={draft} />
         {draft.names.map((name) => (
           <div className="problem row" key={name}>
@@ -88,10 +94,10 @@ function Review({ draft }: { draft: Draft }) {
           </div>
         ))}
         {editing ? (
-          <Editor draft={draft} disabled={!yourTurn} onSave={(text) => tell({ do: "edit", text })} onClose={() => setEditing(false)} />
+          <Editor draft={draft} disabled={!yourTurn} onSave={(edit) => tell({ do: "edit", ...edit })} onClose={closeEditor} />
         ) : (
           <div className="columns" style={{ marginTop: 0 }}>
-            <div className="paper" ref={paper}>
+            <div className="paper" ref={paper} tabIndex={-1}>
               {paragraphs(draft.text, draft.claims).map((pieces, p) => (
                 <p key={p}>
                   {pieces.map((piece, i) => {
@@ -210,7 +216,7 @@ function Note({ number, claim, titles, open, tested, disabled, onPick, tell }: N
               <figcaption><cite>{q.source_id === "you" ? "What you said" : titles[q.source_id]}{q.page && q.source_id !== "you" ? `, page ${q.page}` : ""}</cite></figcaption>
             </figure>
           ))}
-          {unsettled && <Settle claim={claim} number={number + 1} disabled={disabled} tell={tell} />}
+          {unsettled && <Settle key={claim.before + claim.text} claim={claim} number={number + 1} disabled={disabled} tell={tell} />}
         </div>
       )}
     </article>
@@ -258,13 +264,31 @@ function Settle({ claim, number, disabled, tell }: { claim: Claim; number: numbe
   );
 }
 
-function Editor({ draft, disabled, onSave, onClose }: { draft: Draft; disabled: boolean; onSave: (text: string) => Promise<unknown>; onClose: () => void }) {
-  const [text, setText] = useState(draft.text);
+interface Edit {
+  text: string;
+  shown: string; // the text it began with. The server refuses it if that is not the newest
+}
+
+const keptEdit = (id: string): Edit | null => JSON.parse(sessionStorage.getItem(`edit-${id}`) ?? "null");
+const keepEdit = (id: string, edit: Edit | null) =>
+  edit ? sessionStorage.setItem(`edit-${id}`, JSON.stringify(edit)) : sessionStorage.removeItem(`edit-${id}`);
+
+/** What is typed here is kept until it is saved or left, also when another screen is opened. */
+function Editor({ draft, disabled, onSave, onClose }: { draft: Draft; disabled: boolean; onSave: (edit: Edit) => Promise<unknown>; onClose: () => void }) {
+  const { id } = usePostFrame();
+  const [edit, setEdit] = useState(() => keptEdit(id) ?? { text: draft.text, shown: draft.text });
+  const { text } = edit;
+  const old = edit.shown !== draft.text;
+  const type = (text: string) => {
+    setEdit({ ...edit, text });
+    keepEdit(id, { ...edit, text });
+  };
   return (
-    <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await onSave(text)) onClose(); }}>
-      <div className="paper"><textarea autoFocus aria-label="The text of the post" value={text} onChange={(e) => setText(e.target.value)} /></div>
+    <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await onSave(edit)) onClose(); }}>
+      {old && <p className="problem">The post was changed while you were editing. Copy what you want to keep, choose "Leave it as it was", and edit the new text.</p>}
+      <div className="paper"><textarea autoFocus aria-label="The text of the post" value={text} onChange={(e) => type(e.target.value)} /></div>
       <div className="row">
-        <button className="button main" disabled={disabled || !text.trim()}>Save and check</button>
+        <button className="button main" disabled={disabled || old || !text.trim()}>Save and check</button>
         <button type="button" className="button" onClick={onClose}>Leave it as it was</button>
         <span className="quiet">{text.trim().length} characters. Only sentences you change are checked again.</span>
       </div>
@@ -288,10 +312,17 @@ function Bar({ draft, picked, disabled, tell, onEdit, onNobody }: BarProps) {
   const at = draft.openings.indexOf(draft.opening);
   const canTurn = draft.openings.length > 1 && at >= 0 && draft.text.startsWith(draft.opening);
   const turn = (by: number) => void tell({ do: "open_with", number: ((at + by + draft.openings.length) % draft.openings.length) + 1 });
+  const asked = useRef(false);
   const change = async (event: FormEvent) => {
     event.preventDefault();
-    if (await tell({ do: "change", ask, claim: chosen ? picked! + 1 : 0 })) setAsk("");
+    asked.current = true;
+    if (!(await tell({ do: "change", ask, claim: chosen ? picked! + 1 : 0 }))) asked.current = false;
   };
+  // The request goes away when it was done. If it could not be done, it stays
+  useEffect(() => {
+    if (asked.current) setAsk("");
+    asked.current = false;
+  }, [draft.text]);
   return (
     <section className="bar" aria-label="Change the draft">
       {chosen && (

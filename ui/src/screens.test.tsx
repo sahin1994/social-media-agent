@@ -19,7 +19,7 @@ const draft = (more: Partial<Draft> = {}): Draft => {
   const text = claims.map((c) => c.text).join(" ");
   return {
     text, final: `${text}\n\nSources:\nA study`, comment: "", openings: ["I saw it."], opening: "I saw it.", claims,
-    open: [2], names: [], why_not: ["One claim is open"], problems: [], sources: [{ title: "A study", url: "https://example.com" }],
+    open: [2], names: [], why_not: ["One claim is open"], problems: [], not_changed: "", sources: [{ title: "A study", url: "https://example.com" }],
     titles: { s1: "A study" }, cite: "end", approved: false, can_undo: false, ...more,
   };
 };
@@ -48,7 +48,7 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     if (init.method !== "GET") sent.push({ method: init.method!, path, body });
     const [status, data] = answer(path, body) ?? [200,
-      path === "/status" ? { model: { name: "m", problem: "", tested: true }, search: { on: true, busy: false, problem: "" }, memory_gb: 48, max_chars: 1300, folder: "/x" }
+      path === "/status" ? { model: { name: "m", problem: "", tested: true }, search: { on: true, busy: false, problem: "", engines: ["Google", "Yahoo"] }, memory_gb: 48, max_chars: 1300, folder: "/x" }
         : path === "/posts" ? [{ ...now.run, doing: now.doing }]
         : path === "/names" ? { names: ["Acme"] }
         : path.endsWith("/steps") ? []
@@ -56,7 +56,7 @@ beforeEach(() => {
     return { ok: status === 200, status, json: async () => data };
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionStorage.clear(); });
 
 function open(path: string) {
   render(
@@ -80,7 +80,7 @@ it("shows every claim with its result in words, and the open one with what can b
 it("does not call a claim supported when the model was never tested", async () => {
   now = post({ post: draft({ claims: [claim("It works.")], open: [], why_not: [] }) });
   answer = (path) => path === "/status"
-    ? [200, { model: { name: "m", problem: "", tested: false }, search: { on: true, busy: false, problem: "" }, memory_gb: 48, max_chars: 1300, folder: "/x" }]
+    ? [200, { model: { name: "m", problem: "", tested: false }, search: { on: true, busy: false, problem: "", engines: ["Google", "Yahoo"] }, memory_gb: 48, max_chars: 1300, folder: "/x" }]
     : undefined;
   open("/posts/7/draft");
   expect(await screen.findByText("Looks supported, read the quote")).toBeTruthy();
@@ -188,4 +188,114 @@ it("copies in the older way when the browser refuses the new one", async () => {
   expect(await screen.findByText(/and paste it/)).toBeTruthy();
   expect(copied).toBe(now.post!.final);
   expect(document.querySelector("body > textarea")).toBeNull();
+});
+
+const asking = () => post({ wants: "answers", answers: [], kept_answers: [], post: null });
+const answerField = async () => (await screen.findByLabelText("Did you see it?")) as HTMLTextAreaElement;
+
+it("keeps typed answers when another screen is opened at once", async () => {
+  now = asking();
+  const user = open("/posts/7/questions");
+  await user.type(await answerField(), "My story");
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  expect(sent.at(-1)).toEqual({ method: "PUT", path: "/posts/7/answers", body: { answers: ["My story", ""] } });
+  await user.click(screen.getByRole("link", { name: /^Posts/ }));
+  await user.click(await screen.findByRole("link", { name: /Agents repeat fixes/ }));
+  expect((await answerField()).value).toBe("My story");
+  await user.click(screen.getAllByRole("button", { name: "Write the draft" })[0]!);
+  expect(sent.at(-1)!.body).toEqual({ answers: ["My story", ""] });
+});
+
+it("says when typed answers could not be saved", async () => {
+  now = asking();
+  const user = open("/posts/7/questions");
+  answer = (path) => (path.endsWith("/answers") ? [500, { problem: "The disk is full" }] : undefined);
+  await user.type(await answerField(), "My story");
+  expect((await screen.findByRole("alert")).textContent).toContain("The disk is full");
+});
+
+it("does not start the post when web search is turned on", async () => {
+  answer = (path) => path === "/status"
+    ? [200, { model: { name: "m", problem: "", tested: true }, search: { on: false, busy: false, problem: "", engines: [] }, memory_gb: 48, max_chars: 1300, folder: "/x" }]
+    : undefined;
+  const user = open("/new");
+  await user.type(await screen.findByLabelText("Your idea"), "An idea");
+  await user.click(await screen.findByRole("button", { name: "Turn on web search" }));
+  expect(sent.map((s) => s.path)).toEqual(["/search"]);
+});
+
+it("saves an edit only for the text it began with", async () => {
+  const user = open("/posts/7/draft");
+  const old = now.post!.text;
+  await user.click(await screen.findByRole("button", { name: "Edit the text" }));
+  await user.type(screen.getByLabelText("The text of the post"), " More.");
+  answer = (path) => (path.endsWith("/reply") ? [422, { problem: "Changed in another window" }] : undefined);
+  now = post({ post: draft({ text: "Another text.", claims: [claim("Another text.")] }) });
+  await user.click(screen.getByRole("button", { name: "Save and check" }));
+  expect(sent.at(-1)!.body).toMatchObject({ do: "edit", shown: old });
+  expect(await screen.findByText(/The post was changed while you were editing/)).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Save and check" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("brings back an edit that was not saved", async () => {
+  const user = open("/posts/7/draft");
+  await user.click(await screen.findByRole("button", { name: "Edit the text" }));
+  await user.type(screen.getByLabelText("The text of the post"), " More.");
+  await user.click(screen.getByRole("link", { name: "Research" }));
+  await user.click(screen.getByRole("link", { name: "Draft and check" }));
+  expect((screen.getByLabelText("The text of the post") as HTMLTextAreaElement).value).toContain("More.");
+  await user.click(screen.getByRole("button", { name: "Leave it as it was" }));
+  expect(document.activeElement).not.toBe(document.body);
+  await user.click(screen.getByRole("button", { name: "Edit the text" }));
+  expect((screen.getByLabelText("The text of the post") as HTMLTextAreaElement).value).not.toContain("More.");
+});
+
+it("says openly why a change was not made, and keeps the request", async () => {
+  const user = open("/posts/7/draft");
+  const field = (await screen.findByLabelText("Ask for a change")) as HTMLInputElement;
+  await user.type(field, "Shorter");
+  now = post({ post: draft({ not_changed: "The model changed nothing. Say it differently" }) });
+  await user.click(screen.getByRole("button", { name: "Change it" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("The model changed nothing");
+  expect(field.value).toBe("Shorter");
+});
+
+it("does not say that the agent works when the app is gone", async () => {
+  now = post({ doing: "running", wants: "", post: null });
+  let events!: { onerror: () => void };
+  vi.stubGlobal("EventSource", class { constructor() { events = this as never; } close() {} });
+  open("/posts/7/research");
+  expect(await screen.findByRole("button", { name: "Pause" })).toBeTruthy();
+  answer = () => [500, { problem: "The app is not running any more" }];
+  events.onerror();
+  expect((await screen.findByRole("alert")).textContent).toContain("not running any more");
+  expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+});
+
+it("copies no source with a private name either", async () => {
+  now = post({ post: draft({ claims: [claim("It works.")], open: [], names: ["Acme"], approved: true, cite: "comment", comment: "Sources: Acme" }) });
+  open("/posts/7/publish");
+  expect(((await screen.findByRole("button", { name: "Copy the sources for the comment" })) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("does not carry a reason over to the next claim", async () => {
+  const open2 = [claim("One failed.", { result: "Not found", quotes: [] }), claim("Two failed.", { result: "Not found", quotes: [] })];
+  now = post({ post: draft({ claims: open2, open: [1, 2] }) });
+  const user = open("/posts/7/draft");
+  await user.click(await screen.findByRole("button", { name: "I checked this myself" }));
+  await user.type(screen.getByLabelText("How do you know it is true?"), "I counted");
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  now = post({ post: draft({ claims: [open2[1]!], open: [1] }) });
+  await user.click(screen.getByRole("button", { name: "Remove it" }));
+  await waitFor(() => expect(screen.queryAllByText("One failed.")).toEqual([]));
+  await user.click(screen.getByRole("button", { name: "I checked this myself" }));
+  expect((screen.getByLabelText("How do you know it is true?") as HTMLInputElement).value).toBe("");
+});
+
+it("names every search engine that is used", async () => {
+  answer = (path) => path === "/status"
+    ? [200, { model: { name: "m", problem: "", tested: true }, search: { on: false, busy: false, problem: "", engines: ["Google", "Yahoo", "Tavily"] }, memory_gb: 48, max_chars: 1300, folder: "/x" }]
+    : undefined;
+  open("/settings");
+  expect(await screen.findByText(/Tavily is used with your own key, also when this is off/)).toBeTruthy();
 });

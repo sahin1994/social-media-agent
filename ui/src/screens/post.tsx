@@ -11,6 +11,7 @@ interface Context {
   live: string;
   act: ReturnType<typeof useAct>["act"];
   problem: string;
+  gone: boolean; // the app does not answer, so nobody knows what the agent does
   busy: boolean;
 }
 
@@ -34,7 +35,7 @@ function Frame({ id }: { id: string }) {
       </div>
     );
   }
-  return <Outlet context={{ id, post, steps, live, act, problem, busy } satisfies Context} />;
+  return <Outlet context={{ id, post, steps, live, act, problem: problem || (error?.message ?? ""), gone: error !== null, busy } satisfies Context} />;
 }
 
 /** Where the person should be now. */
@@ -72,15 +73,17 @@ export function PostHeader({ children }: { children?: ReactNode }) {
 }
 
 export function AgentNow() {
-  const { id, post, steps, act, problem } = usePostFrame();
+  const { id, post, steps, act, problem, gone } = usePostFrame();
   return (
     <>
       <Problem>{problem}</Problem>
-      <Now
-        id={id} doing={post.doing} note={post.run.note} steps={steps}
-        onCarryOn={() => void act("continue")}
-        link={<Link className="button" to={`/activity/${id}`}>See every step</Link>}
-      />
+      {!gone && (
+        <Now
+          id={id} doing={post.doing} note={post.run.note} steps={steps}
+          onCarryOn={() => void act("continue")}
+          link={<Link className="button" to={`/activity/${id}`}>See every step</Link>}
+        />
+      )}
     </>
   );
 }

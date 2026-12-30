@@ -1,7 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
-import { call } from "../api";
-import { Title } from "../parts";
+import { call, type Post } from "../api";
+import { Problem, Title } from "../parts";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 import { Sources } from "./research";
 
@@ -13,21 +14,14 @@ export function Questions() {
 function Form() {
   const { id, post, act, busy } = usePostFrame();
   const go = useNavigate();
-  const [answers, setAnswers] = useState(() => post.questions.map((_, i) => post.kept_answers[i] ?? ""));
-  const typed = useRef(false);
+  const { answers, type, problem, given: sent } = useAnswers(id, post);
   const given = post.answers.length > 0 || post.post !== null;
   const done = answers.filter((a) => a.trim()).length;
 
-  // Kept while typing, so a closed window loses nothing
-  useEffect(() => {
-    if (!typed.current) return;
-    const timer = setTimeout(() => void call("PUT", `/posts/${id}/answers`, { answers }).catch(() => {}), 400);
-    return () => clearTimeout(timer);
-  }, [id, answers]);
-
   const write = async () => {
-    typed.current = false; // the answers go into the post itself now
-    if (await act("reply", { answers })) void go(`/posts/${id}/draft`);
+    if (!(await act("reply", { answers }))) return;
+    sent();
+    void go(`/posts/${id}/draft`);
   };
 
   if (given) {
@@ -59,6 +53,7 @@ function Form() {
           <p className="lead">The post is built from your answers. Rough notes are fine, and you can skip any question.</p>
         </div>
         <AgentNow />
+        <Problem>{problem && `Your answers are not saved yet. ${problem}`}</Problem>
         <div className="columns" style={{ marginTop: 0 }}>
           <div className="stack">
             {post.questions.map((question, i) => (
@@ -66,10 +61,7 @@ function Form() {
                 <label htmlFor={`answer-${i}`}>{question}</label>
                 <textarea
                   id={`answer-${i}`} className="input" rows={3} maxLength={3000} value={answers[i] ?? ""}
-                  onChange={(e) => {
-                    typed.current = true;
-                    setAnswers(answers.map((a, n) => (n === i ? e.target.value : a)));
-                  }}
+                  onChange={(e) => type(i, e.target.value)}
                 />
               </div>
             ))}
@@ -85,6 +77,54 @@ function Form() {
       </div>
     </>
   );
+}
+
+/** What the person types. It is saved after a short rest, and at once when the screen is left. */
+function useAnswers(id: string, post: Post) {
+  const client = useQueryClient();
+  const saved = () => post.questions.map((_, i) => post.kept_answers[i] ?? "");
+  const [answers, setAnswers] = useState(saved);
+  const [problem, setProblem] = useState("");
+  const typed = useRef(false);
+  const unsaved = useRef<string[] | null>(null);
+
+  const save = async () => {
+    const answers = unsaved.current;
+    if (!answers) return;
+    unsaved.current = null;
+    // The next visit begins with what is known here, so it has to know this too
+    client.setQueryData<Post>(["post", id], (old) => old && { ...old, kept_answers: answers });
+    try {
+      await call("PUT", `/posts/${id}/answers`, { answers });
+      setProblem("");
+    } catch (e) {
+      unsaved.current ??= answers;
+      setProblem((e as Error).message);
+    }
+  };
+  const latest = useRef(save);
+  latest.current = save;
+
+  useEffect(() => {
+    const timer = setTimeout(() => void latest.current(), 400);
+    return () => clearTimeout(timer);
+  }, [answers]);
+  useEffect(() => () => void latest.current(), []);
+  useEffect(() => {
+    // Another window may have saved more. Only empty fields are filled, so nothing typed is lost
+    if (!typed.current) setAnswers((now) => saved().map((a, i) => now[i] || a));
+  }, [post.kept_answers]);
+
+  const type = (at: number, text: string) => {
+    typed.current = true;
+    unsaved.current = answers.map((a, i) => (i === at ? text : a));
+    setAnswers(unsaved.current);
+  };
+  /** The answers are in the post itself now. */
+  const given = () => {
+    unsaved.current = null;
+  };
+  return { answers, type, problem, given };
 }
 
 function AddSource() {

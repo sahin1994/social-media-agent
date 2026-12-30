@@ -62,7 +62,7 @@ function LastLook({ draft }: { draft: Draft }) {
               <>
                 {draft.names.length > 0 && <p className="problem">A name you added to your private list since then is in this text: {draft.names.join(", ")}</p>}
                 <button className="button main wide" disabled={draft.names.length > 0} onClick={() => void copy(draft.final, "post")}>Copy the post</button>
-                {draft.comment && <button className="button wide" onClick={() => void copy(draft.comment, "comment")}>Copy the sources for the comment</button>}
+                {draft.comment && <button className="button wide" disabled={draft.names.length > 0} onClick={() => void copy(draft.comment, "comment")}>Copy the sources for the comment</button>}
                 <p role="status">
                   {copied === "post" && <>Copied. <a href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Open LinkedIn</a> and paste it.</>}
                   {copied === "comment" && "Copied. Paste it as the first comment."}

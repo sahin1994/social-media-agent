@@ -23,7 +23,7 @@ export function SearchSwitch() {
     <div className="stack">
       <Problem>{problem || status.search.problem}</Problem>
       <div className="row">
-        <button className="button" disabled={busy} onClick={() => void turn(!on)}>{busy ? "Please wait" : on ? "Turn off web search" : "Turn on web search"}</button>
+        <button type="button" className="button" disabled={busy} onClick={() => void turn(!on)}>{busy ? "Please wait" : on ? "Turn off web search" : "Turn on web search"}</button>
         <span className="small quiet" role="status">{busy ? "The first time, Docker downloads about 400 MB." : on ? "It is on." : "It needs Docker."}</span>
       </div>
     </div>
@@ -55,6 +55,7 @@ export function Settings() {
       <section className="card stack">
         <h2>Web search</h2>
         <p>Searches go from this computer to Google and Yahoo. They hold words from your idea, and a sentence of the draft if it has no source yet. Without web search you can still give pages to read.</p>
+        {status?.search.engines.includes("Tavily") && <p>Tavily is used with your own key, also when this is off.</p>}
         <SearchSwitch />
       </section>
       <PrivateNames />

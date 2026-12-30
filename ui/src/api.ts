@@ -41,6 +41,7 @@ export interface Draft {
   names: string[];
   why_not: string[];
   problems: string[];
+  not_changed: string;
   sources: { title: string; url: string }[];
   titles: Record<string, string>;
   cite: "end" | "comment" | "none";
@@ -89,7 +90,7 @@ export interface FullStep extends Omit<Step, "calls" | "about"> {
 
 export interface Status {
   model: { name: string; problem: string; tested: boolean };
-  search: { on: boolean; busy: boolean; problem: string };
+  search: { on: boolean; busy: boolean; problem: string; engines: string[] };
   memory_gb: number;
   max_chars: number;
   folder: string;
@@ -114,7 +115,11 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 const get = <T>(path: string) => () => call<T>("GET", path);
 
 export const usePosts = () =>
-  useQuery({ queryKey: ["posts"], queryFn: get<(Run & { doing: Doing })[]>("/posts") });
+  useQuery({
+    queryKey: ["posts"],
+    queryFn: get<(Run & { doing: Doing })[]>("/posts"),
+    refetchInterval: (q) => (q.state.data?.some((run) => run.doing === "running") ? 3000 : false),
+  });
 
 export const usePost = (id: string) =>
   useQuery({ queryKey: ["post", id], queryFn: get<Post>(`/posts/${id}`), enabled: id !== "" });
