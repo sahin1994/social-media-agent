@@ -57,6 +57,7 @@ class Search:
     ):
         self._store, self._engines, self._names = store, engines, private_names
         self._clock, self._sleep = clock, sleep
+        self._refused: dict[str, tuple[float, str]] = {}  # when, and with which words
 
     def run(
         self,
@@ -79,13 +80,20 @@ class Search:
             raise SearchOff("The search service is not running")
         self._keep_to_limits(run_id, limit, now)
 
-        problems: list[str] = []
+        # An engine that refused gets an hour of rest, if another one can be asked
+        resting = [e for e in ready if self._refused.get(e.name, (0, ""))[0] > now - 3600]
+        if len(resting) < len(ready):
+            ready = [e for e in ready if e not in resting]
+        else:
+            resting = []
+        problems = [self._refused[e.name][1] for e in resting]
         for engine in ready:
             sent(engine.site, query)
             try:
                 results = engine.search(query)
             except SearchBlocked as e:
                 problems.append(str(e))
+                self._refused[engine.name] = (now, str(e))
                 continue
             if results:
                 self._save(run_id, key, engine.name, results)

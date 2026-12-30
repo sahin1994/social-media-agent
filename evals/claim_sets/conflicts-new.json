@@ -1,0 +1,62 @@
+[
+  {
+    "claim": "The battery lasts 12 hours.",
+    "supports": "The battery runs for 12 hours on one charge.",
+    "other": "We measured a battery life of 7 hours.",
+    "conflict": true
+  },
+  {
+    "claim": "The company was founded in Berlin.",
+    "supports": "The company was founded in Berlin.",
+    "other": "The company was founded in Vienna and moved to Berlin later.",
+    "conflict": true
+  },
+  {
+    "claim": "Small classes improve test scores.",
+    "supports": "Pupils in small classes had better test scores.",
+    "other": "Class size made no difference to test scores.",
+    "conflict": true
+  },
+  {
+    "claim": "The update fixes the login bug.",
+    "supports": "The login bug is fixed in this update.",
+    "other": "The login bug is still there after the update.",
+    "conflict": true
+  },
+  {
+    "claim": "Most users stay after a year.",
+    "supports": "71% of users were still active after one year.",
+    "other": "Most users leave within the first six months.",
+    "conflict": true
+  },
+  {
+    "claim": "The survey asked 900 nurses.",
+    "supports": "The survey asked 900 nurses.",
+    "other": "A survey of 300 doctors found long working hours.",
+    "conflict": false
+  },
+  {
+    "claim": "Wind made 30% of the power in 2023.",
+    "supports": "In 2023, 30% of the power came from wind.",
+    "other": "Solar made 12% of the power in 2023.",
+    "conflict": false
+  },
+  {
+    "claim": "The checklist has three areas.",
+    "supports": "The checklist is structured into three areas.",
+    "other": "A benchmark worth trusting has five properties.",
+    "conflict": false
+  },
+  {
+    "claim": "The drug cut pain by a third.",
+    "supports": "Pain fell by a third in the group that took the drug.",
+    "other": "The drug was tested in four hospitals.",
+    "conflict": false
+  },
+  {
+    "claim": "Agents failed on 40% of the tasks.",
+    "supports": "The agents failed on 40% of the tasks.",
+    "other": "A different benchmark reports that agents failed on 65% of its tasks.",
+    "conflict": false
+  }
+]

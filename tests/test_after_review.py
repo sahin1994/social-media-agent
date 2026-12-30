@@ -294,3 +294,44 @@ def test_verdicts_are_still_the_five_of_the_design():
     assert len(Verdict) == 5
     assert issubclass(SearchBlocked, Exception)
     assert cli.MODEL
+
+
+# What the first run with real searches showed
+
+
+def test_two_searches_in_a_row_are_followed_by_reading(build):  # noqa: F811
+    searches = [Action(why="", tool="search_web", query=f"agents {i}") for i in range(6)]
+    engine = Engine([STUDY, "https://example.com/other"], [], [], [])
+    agent = build(Brain(searches), engine)
+    run, _ = agent.start("Agents")
+    names = [s.name for s in agent.store.steps(run) if s.kind == "search and reading"]
+    assert names[:3] == ["Search the web", "Search the web", "Open pages"]
+    assert set(build.fetched) == {STUDY, "https://example.com/other"}
+    decided = [s.output for s in agent.store.steps(run) if s.name == "Decide what to do"]
+    assert decided[2]["instead_of"] == "agents 2"
+
+
+def test_an_engine_that_refuses_gets_an_hour_of_rest(tmp_path):
+    google, yahoo = Engine(SearchBlocked("Google refused")), Engine(["https://a.com"], [STUDY])
+    google.name, yahoo.name, yahoo.site = "Google", "Yahoo", "yahoo.com"
+    now = [1_000_000.0]
+    store = Store(tmp_path / "x.db")
+    search = Search(store, [google, yahoo], clock=lambda: now[0], sleep=lambda _: None)
+    run, sent = store.new_run("x").id, []
+    search.run(run, "one", 9, lambda site, _: sent.append(site))
+    found = search.run(run, "two", 9, lambda site, _: sent.append(site))
+    assert sent == ["google.com", "yahoo.com", "yahoo.com"]
+    assert "Google" in found.note
+    now[0] += 3700
+    search.run(run, "three", 9)
+    assert google.asked == ["one", "three"]
+
+
+def test_the_only_engine_is_asked_even_if_it_refused(tmp_path):
+    google = Engine(SearchBlocked("Google refused"), [STUDY])
+    store = Store(tmp_path / "x.db")
+    search = Search(store, [google], sleep=lambda _: None)
+    run = store.new_run("x").id
+    with pytest.raises(SearchBlocked):
+        search.run(run, "one", 9)
+    assert search.run(run, "two", 9).results

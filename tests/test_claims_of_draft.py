@@ -3,6 +3,7 @@ from helpers import source
 
 from social_agent.check import Finding, Findings, Verdict, check_claim
 from social_agent.claims import Claim, Kinds, Labeled, check, list_claims, split_draft, words_of
+from social_agent.conflict import Together
 from social_agent.model import ModelUnavailable
 from social_agent.own_words import Compared, check_own_words
 
@@ -42,6 +43,8 @@ class Judge:
             said = self.relations.get("you") == "same"
             new = "" if said else "for a year"
             return Compared(sentences=[1], new_words=new, answer="yes" if said else "no")
+        if answer is Together:
+            return Together(about_b="", answer=self.relations.get("together", "no"))
         found, number = [], 0
         for box in prompt.split("Sources:\n<source>")[-1].split("<source>"):
             title = box.split("Title: ")[1].split("\n")[0]
@@ -172,6 +175,14 @@ def test_one_source_is_enough_when_no_other_disagrees():
     done, asked = run(fact(), Judge(a="same"), [A, B])
     assert (done.result, asked) == (Verdict.SUPPORTED, [])
     assert [q.source_id for q in done.quotes] == ["a"]
+
+
+def test_a_source_that_speaks_of_something_else_is_no_disagreement():
+    judge = Judge(a="same", b="different", together="yes")
+    done, asked = run(fact(), judge, [A, B])
+    assert (done.result, asked) == (Verdict.SUPPORTED, [])
+    assert [q.source_id for q in done.quotes] == ["a"]
+    assert "Other runs repeated a fix too." in judge.prompts[-1]
 
 
 def test_a_disagreement_wins_and_shows_both_quotes():

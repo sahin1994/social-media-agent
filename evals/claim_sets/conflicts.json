@@ -1,0 +1,86 @@
+[
+  {
+    "claim": "The tool has 40,000 users.",
+    "supports": "The tool reached 40,000 users this year.",
+    "other": "As of this year the tool has 25,000 users.",
+    "conflict": true
+  },
+  {
+    "claim": "Remote teams ship as fast as office teams.",
+    "supports": "We found no difference in delivery speed between remote and office teams.",
+    "other": "Remote teams took 18% longer to deliver the same work.",
+    "conflict": true
+  },
+  {
+    "claim": "Version 3 was released in March 2024.",
+    "supports": "Version 3 came out in March 2024.",
+    "other": "Version 3 was released in June 2024.",
+    "conflict": true
+  },
+  {
+    "claim": "The new parser is faster than the old one.",
+    "supports": "The new parser is about twice as fast as the old one.",
+    "other": "In our tests the new parser was slower than the old one on every file.",
+    "conflict": true
+  },
+  {
+    "claim": "Coffee has no effect on sleep.",
+    "supports": "The trial saw no effect of coffee on sleep.",
+    "other": "People who drank coffee slept 40 minutes less.",
+    "conflict": true
+  },
+  {
+    "claim": "The library is free for companies.",
+    "supports": "Companies can use the library for free.",
+    "other": "Companies with more than ten people need a paid license for the library.",
+    "conflict": true
+  },
+  {
+    "claim": "The report lists three risks: cost, delay and staff.",
+    "supports": "The report lists three risks: cost, delay and staff.",
+    "other": "A good plan has five parts. Budget is the first.",
+    "conflict": false
+  },
+  {
+    "claim": "A 2025 review of 40 studies puts the error rate at 5 to 12%.",
+    "supports": "A 2025 review of 40 studies puts the error rate at 5 to 12%.",
+    "other": "In one test, a system that does nothing still passed 38% of the tasks.",
+    "conflict": false
+  },
+  {
+    "claim": "16 developers took part in the study.",
+    "supports": "We recruited 16 developers.",
+    "other": "The developers worked on projects they knew well.",
+    "conflict": false
+  },
+  {
+    "claim": "After the test they still believed they were 20% faster.",
+    "supports": "Afterwards they estimated that they had been 20% faster.",
+    "other": "Before the test they expected to be 24% faster.",
+    "conflict": false
+  },
+  {
+    "claim": "After the test they still believed they were 20% faster.",
+    "supports": "Afterwards they estimated that they had been 20% faster.",
+    "other": "In fact they took 19% longer.",
+    "conflict": false
+  },
+  {
+    "claim": "SQLite allows one writer at a time.",
+    "supports": "SQLite will only allow one writer at any instant.",
+    "other": "SQLite supports an unlimited number of simultaneous readers.",
+    "conflict": false
+  },
+  {
+    "claim": "The city planted 9,000 trees.",
+    "supports": "The city planted 9,000 trees last year.",
+    "other": "A neighbouring city planted 4,000 trees.",
+    "conflict": false
+  },
+  {
+    "claim": "The paper names two main causes.",
+    "supports": "The paper identifies two core failures.",
+    "other": "Transparency. Freshness. Process-level evaluation.",
+    "conflict": false
+  }
+]

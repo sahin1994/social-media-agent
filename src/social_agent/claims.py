@@ -7,6 +7,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel
 
 from social_agent.check import Check, Verdict, check_claim
+from social_agent.conflict import really_disagree
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.numbers import find_numbers
 from social_agent.own_words import check_own_words
@@ -168,7 +169,11 @@ def check(
     if claim.kind == "own":
         found = _own(claim, words, sources, own_sources, model)
     else:
-        found = _fact(claim.text, ask, sources, blocked, find_more)
+
+        def disagree(supports: Check, other: Check) -> bool:
+            return really_disagree(claim.text, supports.quotes, other.quotes, model)
+
+        found = _fact(claim.text, ask, disagree, sources, blocked, find_more)
     return claim.model_copy(
         update={"result": found.verdict, "reason": found.reason, "quotes": found.quotes}
     )
@@ -221,6 +226,7 @@ def _own(
 def _fact(
     text: str,
     ask: Callable[[Sequence[Source]], Check],
+    disagree: Callable[[Check, Check], bool],
     sources: Sequence[Source],
     blocked: Sequence[str],
     find_more: FindMore,
@@ -231,13 +237,13 @@ def _fact(
         checks.append(ask([best]))
         if others := [s for s in sources if s is not best]:
             checks.append(ask(others))
-    if found := _clear(checks):
+    if found := _clear(checks, disagree):
         return found
 
     new, problems = find_more(text)
     if new:
         checks.append(ask(new))
-    if found := _clear(checks):
+    if found := _clear(checks, disagree):
         return found
     unsure = [c.reason for c in checks if c.verdict == Verdict.COULDNT_CHECK]
     if unsure or problems or blocked or not checks:
@@ -246,10 +252,13 @@ def _fact(
     return checks[-1]
 
 
-def _clear(checks: Sequence[Check]) -> Check | None:
+def _clear(checks: Sequence[Check], disagree: Callable[[Check, Check], bool]) -> Check | None:
     """A source that disagrees counts more than one that agrees."""
     against = [c for c in checks if c.verdict == Verdict.DOESNT_MATCH]
     in_favor = [c for c in checks if c.verdict == Verdict.SUPPORTED]
+    # With many sources, one that speaks of something else is easily taken for a disagreement
+    if in_favor:
+        against = [c for c in against if disagree(in_favor[0], c)]
     if not against:
         return in_favor[0] if in_favor else None
     reason = against[0].reason

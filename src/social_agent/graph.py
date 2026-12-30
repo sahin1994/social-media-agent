@@ -28,7 +28,7 @@ from social_agent.claims import Claim, check, list_claims, split_draft, with_con
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.profile import PrivateName, Profile, find_names
 from social_agent.record import Kind, Recorder, Step
-from social_agent.research import Note, SourceNotes, Status, decide, read_all, take_notes
+from social_agent.research import Action, Note, SourceNotes, Status, decide, read_all, take_notes
 from social_agent.review import Post, ReplyError, apply, names_left, why_not
 from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
@@ -84,6 +84,7 @@ class RunState(TypedDict, total=False):
     turns: int
     confused: int
     search_off: bool
+    in_a_row: int  # searches since a page was opened
     action: dict | None
     questions: list[str]
     answers: list[str]
@@ -229,6 +230,7 @@ class Agent:
             step.output = {"read": [s.title for s in sources], "blocked": problems}
         found = {s.id: s.title for s in sources}
         return {
+            "in_a_row": 0,
             "to_open": [],
             "to_read": [{**p, "title": found[p["id"]]} for p in pages if p["id"] in found],
             "opened": [*state.get("opened", []), *(p["url"] for p in pages)],
@@ -311,8 +313,14 @@ class Agent:
             except ModelError as e:
                 step.output = {"problem": str(e)}
                 return {"turns": turns, "confused": confused + 1, "action": {"tool": "again"}}
+            instead_of = ""
+            unread = [i for i, r in enumerate(status.results, 1) if r.url not in status.opened]
+            if action.tool == "search_web" and state.get("in_a_row", 0) >= 2 and unread:
+                instead_of = action.query
+                why = "Two searches in a row, so the first results are read before the next one"
+                action = Action(why=why, tool="read_pages", results=unread[:3])
             problem = status.problem_with(action)
-            step.output = {**action.model_dump(), "problem": problem}
+            step.output = {**action.model_dump(), "problem": problem, "instead_of": instead_of}
         if problem:
             log = [*state.get("log", []), f"That could not be done: {problem}"]
             again = {"tool": "again"}
@@ -344,12 +352,16 @@ class Agent:
                 confused = state.get("confused", 0) + 1
                 return {
                     "searched": searched, "log": log, "blocked": blocked, "confused": confused,
+                    "in_a_row": state.get("in_a_row", 0) + 1,
                 }  # fmt: skip
             step.output = found.model_dump()
         known = {r["url"] for r in results}
         new = [r.model_dump() for r in found.results if r.url not in known]
         log = [*state.get("log", []), f'Searched for "{query}": {len(new)} new results']
-        return {"searched": searched, "results": [*results, *new], "log": log}
+        in_a_row = state.get("in_a_row", 0) + 1
+        return {
+            "searched": searched, "results": [*results, *new], "log": log, "in_a_row": in_a_row,
+        }  # fmt: skip
 
     def _ask(self, state: RunState) -> RunState:
         why = "Only you know what you saw and think"

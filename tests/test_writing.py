@@ -140,3 +140,30 @@ def test_the_text_does_not_begin_with_an_opening_again():
     only = Draft(openings=OPENINGS, body=OPENINGS[1])
     (draft, _), _ = write(only)
     assert draft.body == OPENINGS[1]
+
+
+COPIED = "In 62% of failed runs a fix came back after the tests had been green for one day."
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        (COPIED, "Copied"),
+        (f'According to X, "{COPIED}"', ""),
+        ("A fix came back in 62% of the runs that failed, a study says.", ""),
+        ("In a study by example.com, 62% of runs failed.", "example.com"),
+        ("According to example.com, 62% of runs failed.", ""),
+    ],
+)
+def test_copied_sentences_and_a_site_taken_for_an_author_are_written_again(body, problem):
+    notes = [
+        Note(source_id="study", quotes=[Quote(text=COPIED, source_id="study", page=1)]),
+    ]
+    draft = Draft(openings=OPENINGS, body=body)
+    model = Scripted(draft, draft)
+    _, problems = write_draft("x", ["I saw it."], notes, SOURCES, Profile(), model)
+    if problem:
+        assert problem in problems[0]
+        assert problems[0] in model.prompts[1]
+    else:
+        assert problems == []
