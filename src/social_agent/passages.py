@@ -1,0 +1,98 @@
+"""Cut a source into passages, and find the ones most likely to be about a claim."""
+
+import re
+import sqlite3
+from contextlib import closing
+
+from pydantic import BaseModel
+
+from social_agent.numbers import find_numbers, missing_numbers
+from social_agent.sources import Source
+
+MAX_CHARS = 1000
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-Z0-9])")
+_COMMON = frozenset(
+    "a about an and are as at be been but by can did do does for from had has have how if in into "
+    "is it its more most no not of on or our so than that the their them then there these they "
+    "this to up was we were what when which who will with would you your".split()
+)
+
+
+class Passage(BaseModel):
+    source_id: str
+    page: int | None
+    text: str
+
+
+def split_source(source: Source, full: bool = False) -> list[Passage]:
+    """Passages of up to 1,000 characters. Neighbors share a sentence, so no fact is cut in two."""
+    if full:
+        pages = [(None, source.full_text)]
+    else:
+        pages = [(p.number, p.text) for p in source.pages]
+    return [
+        Passage(source_id=source.id, page=number, text=text)
+        for number, page in pages
+        for text in _join(_sentences(page, by_line=number is None))
+    ]
+
+
+def _sentences(text: str, by_line: bool) -> list[str]:
+    # On a web page a new line is a new paragraph or table row. In a PDF it is only a line end.
+    blocks = text.splitlines() if by_line else [text]
+    found = []
+    for block in blocks:
+        for sentence in _SENTENCE_END.split(" ".join(block.split())):
+            while len(sentence) > MAX_CHARS:
+                cut = sentence.rfind(" ", 0, MAX_CHARS + 1)
+                cut = cut if cut > 0 else MAX_CHARS
+                found.append(sentence[:cut])
+                sentence = sentence[cut:].lstrip()
+            if sentence:
+                found.append(sentence)
+    return found
+
+
+def _join(sentences: list[str]) -> list[str]:
+    passages, current, length = [], [], 0
+    for s in sentences:
+        if current and length + len(s) > MAX_CHARS:
+            passages.append(" ".join(current))
+            last = current[-1]
+            current = [last] if len(last) + 1 + len(s) <= MAX_CHARS and len(current) > 1 else []
+            length = sum(len(c) + 1 for c in current)
+        current.append(s)
+        length += len(s) + 1
+    if current:
+        passages.append(" ".join(current))
+    return passages
+
+
+def find_passages(claim: str, passages: list[Passage], limit: int = 5) -> list[Passage]:
+    """The best passages first, judged by shared words and by the claim's numbers."""
+    scores = _word_scores(claim, passages)
+    wanted = len(find_numbers(claim))
+    if wanted:
+        for i, p in enumerate(passages):
+            if shared := wanted - len(missing_numbers(claim, p.text)):
+                scores[i] = scores.get(i, 0) + shared / wanted
+    best = sorted(scores, key=lambda i: (-scores[i], i))[:limit]
+    return [passages[i] for i in best]
+
+
+def _word_scores(claim: str, passages: list[Passage]) -> dict[int, float]:
+    """How well each passage's words match, from 0 to 1. SQLite does the search."""
+    words = {w for w in re.findall(r"[^\W_]+", claim.lower()) if w not in _COMMON}
+    if not words or not passages:
+        return {}
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE VIRTUAL TABLE p USING fts5(text, tokenize='porter unicode61')")
+        db.executemany(
+            "INSERT INTO p(rowid, text) VALUES (?, ?)",
+            ((i, p.text) for i, p in enumerate(passages)),
+        )
+        rows = db.execute(
+            "SELECT rowid, -rank FROM p WHERE p MATCH ?", (" OR ".join(f'"{w}"' for w in words),)
+        ).fetchall()
+    top = max((score for _, score in rows), default=0)
+    return {i: score / top if top else 0 for i, score in rows}

@@ -28,8 +28,12 @@ extend-exclude = ["docs"]  # code samples in the plans
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT", "C4"]
-ignore = ["RUF001", "RUF002", "RUF003"]  # signs such as × and – appear in the texts we read
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # signs such as × and – appear in the texts we read
+    "SIM108", "SIM905",  # a plain if-else and a split word list are easier to read
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore:SOCKS support in urllib3"]  # about code inside a library

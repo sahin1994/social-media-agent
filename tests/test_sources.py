@@ -1,0 +1,81 @@
+import httpx
+import pytest
+from helpers import client, make_pdf
+
+from social_agent import sources
+from social_agent.sources import SourceBlocked, open_client, read_source
+
+PARAGRAPH = "The study followed 1,214 runs and looked at how often the same repair came back. " * 6
+ARTICLE = f"""<html><head><title>Repairs</title></head><body>
+<nav><a href="/">Menu</a> <a href="/about">About us</a></nav>
+<article><h1>Repairs</h1><p>{PARAGRAPH}</p>
+<table><tr><th>Group</th><th>Share</th></tr><tr><td>Failed</td><td>62%</td></tr></table>
+<p>{PARAGRAPH}</p></article></body></html>"""
+
+
+def test_reads_the_article_and_keeps_the_full_page_text():
+    s = read_source("a", "A", "https://example.com/a", client(ARTICLE))
+    [page] = s.pages
+    assert page.number is None
+    assert "The study followed 1,214 runs" in page.text
+    assert "62%" in page.text  # tables are kept
+    assert "Menu" not in page.text
+    assert "Menu" in s.full_text
+
+
+def test_pdf_keeps_page_numbers():
+    pdf = make_pdf("First page text", "Second page text")
+    s = read_source("b", "B", "https://example.com/b", client(pdf, kind="application/pdf"))
+    assert [(p.number, p.text) for p in s.pages] == [
+        (1, "First page text"),
+        (2, "Second page text"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (client("no", status=403), "refused"),
+        (client("no", status=405), "refused"),
+        (client("gone", status=404), "404"),
+        (client("", status=202), "empty"),
+        (client("<html><body><p>Verifying your browser</p></body></html>"), "robot"),
+        (client(make_pdf(""), kind="application/pdf"), "no text"),
+        (client(b"%PDF-1.4 broken", kind="application/pdf"), "could not be opened"),
+    ],
+)
+def test_a_refusal_is_blocked_not_empty(reply, reason):
+    with pytest.raises(SourceBlocked, match=reason):
+        read_source("c", "C", "https://example.com/c", reply)
+
+
+def test_an_article_about_bot_checks_is_not_blocked():
+    text = "Many sites show a page saying verify you are human before anything else. " * 40
+    page = f"<html><body><article><p>{text}</p></article></body></html>"
+    s = read_source("d", "D", "https://example.com/d", client(page))
+    assert "verify you are human" in s.pages[0].text
+
+
+def test_a_plain_text_file_is_read_as_it_is():
+    notes = "# Notes\n1,214 runs"
+    s = read_source("t", "T", "https://example.com/t.md", client(notes, kind="text/plain"))
+    assert s.pages[0].text == notes
+
+
+def test_a_site_that_cannot_be_reached_is_blocked():
+    def fail(request):
+        raise httpx.ConnectError("no route", request=request)
+
+    with pytest.raises(SourceBlocked, match="could not be reached"):
+        read_source("e", "E", "https://example.com/e", open_client(httpx.MockTransport(fail)))
+
+
+def test_a_dead_server_address_is_given_up_quickly():
+    # A site can have several addresses, and each one gets this long to answer
+    assert open_client().timeout.connect <= 5
+
+
+def test_a_huge_page_is_dropped(monkeypatch):
+    monkeypatch.setattr(sources, "MAX_BYTES", 1000)
+    with pytest.raises(SourceBlocked, match="too large"):
+        read_source("f", "F", "https://example.com/f", client("x" * 1001))
