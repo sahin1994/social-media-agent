@@ -249,3 +249,9 @@ def test_a_model_that_is_not_running_is_an_error_not_a_verdict():
     m = FakeModel(error=ModelUnavailable("Is Ollama running?"))
     with pytest.raises(ModelUnavailable):
         check_claim("Agents follow runs", [STUDY], m)
+
+
+def test_a_reason_has_no_sentence_numbers_that_the_person_cannot_see():
+    why = "Sentence 13 says 19%, and sentence [2] is about a forecast."
+    c = check_claim("Agents do 1,214 runs", [STUDY], says("different", "We follow", difference=why))
+    assert c.reason == "The source says 19%, and the source is about a forecast"

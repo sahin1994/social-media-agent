@@ -129,6 +129,15 @@ def test_the_profile_is_created_once_and_a_broken_one_is_reported(person, tmp_pa
     assert person("profile")[0] == 1
 
 
+def test_a_claim_shows_two_quotes_of_each_source_and_counts_the_rest(capsys):
+    quotes = [{"text": f"{s} {i}", "source_id": s, "page": None} for s in "ab" for i in range(4)]
+    claim = {"kind": "fact", "result": "Supported", "settled": "", "reason": "", "note": ""}
+    cli._show_claim(1, {**claim, "text": "X", "quotes": quotes}, {"a": "A", "b": "B"})
+    shown = capsys.readouterr().out
+    assert [t in shown for t in ('"a 1"', '"a 2"', '"b 0"', '"b 2"')] == [True, False, True, False]
+    assert "and 4 more" in shown
+
+
 def test_another_opening_is_offered(person):
     _, shown = person(*START, typed=[*SAID, "o 2"])
     assert f"{OPENINGS[1]}\n\nI saw it last week." in shown

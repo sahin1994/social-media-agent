@@ -80,6 +80,11 @@ class Engine:
     def __init__(self, *replies):
         self.replies, self.asked = list(replies), []
 
+    is_on = True
+
+    def is_ready(self):
+        return self.is_on
+
     def search(self, query):
         self.asked.append(query)
         reply = self.replies.pop(0) if self.replies else []
@@ -214,6 +219,19 @@ def test_a_refused_search_never_becomes_not_found(build):
     run, _ = agent.start("Agents", links=[STUDY])
     claim = agent.go_on(run, ANSWERS).data["claims"][-1]
     assert (claim["result"], claim["reason"]) == ("Couldn't check", "Google refused")
+
+
+def test_the_research_ends_at_once_when_the_search_service_is_off(build):
+    engine = Engine()
+    engine.is_on = False
+    searches = [Action(why="", tool="search_web", query=f"agents {i}") for i in range(9)]
+    agent = build(Brain(searches), engine)
+    run, waiting = agent.start("Agents")
+    assert waiting.kind == "answers"
+    assert agent.model.asked.count("Action") == 1
+    [step] = [s for s in agent.store.steps(run) if s.name == "Search the web"]
+    assert step.sent == []
+    assert "not running" in step.output["blocked"]
 
 
 def test_an_invented_experience_cannot_be_approved_when_all_questions_are_skipped(build):

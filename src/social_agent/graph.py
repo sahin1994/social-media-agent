@@ -30,7 +30,7 @@ from social_agent.profile import PrivateName, Profile, find_names
 from social_agent.record import Kind, Recorder, Step
 from social_agent.research import Note, Status, decide, read_all, take_notes
 from social_agent.review import Post, ReplyError, apply, names_left, why_not
-from social_agent.search import Search, SearchBlocked
+from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
 from social_agent.store import SavedStep, State, Store
 from social_agent.web import SourceBlocked, check_address
@@ -81,6 +81,7 @@ class RunState(TypedDict, total=False):
     blocked: list[str]
     turns: int
     confused: int
+    search_off: bool
     action: dict | None
     questions: list[str]
     answers: list[str]
@@ -277,7 +278,9 @@ class Agent:
             kept=[p["title"] for p in state.get("kept", [])],
             searched=state.get("searched", []),
             opened=state.get("opened", []),
-            searches_left=FOR_RESEARCH - len(state.get("searched", [])),
+            searches_left=0
+            if state.get("search_off")
+            else FOR_RESEARCH - len(state.get("searched", [])),
             pages_left=MAX_PAGES - len(state.get("opened", [])),
             sources_left=MAX_SOURCES - len(state.get("kept", [])),
         )
@@ -316,6 +319,10 @@ class Agent:
         with self._step(state, "Search the web", "search and reading", why, query) as step:
             try:
                 found = self._searcher.run(state["run_id"], query, FOR_RESEARCH, step.sent)
+            except SearchOff as e:
+                # Not kept as blocked: the service may be on when the claims are checked
+                step.output = {"blocked": str(e)}
+                return {"search_off": True}
             except (SearchBlocked, PrivateName) as e:
                 step.output = {"blocked": str(e)}
                 log = [*state.get("log", []), f'The search "{query}" did not work: {e}']

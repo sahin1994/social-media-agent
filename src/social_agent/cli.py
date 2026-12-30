@@ -332,7 +332,14 @@ def _show_claim(number: int, claim: dict[str, Any], titles: dict[str, str]) -> N
         print(f"       {claim['reason']}")
     if claim["note"]:
         print(f"       {claim['note']}")
-    for quote in claim["quotes"]:
+    shown = [
+        q
+        for id in dict.fromkeys(q["source_id"] for q in claim["quotes"])
+        for q in [q for q in claim["quotes"] if q["source_id"] == id][:2]
+    ]
+    for quote in shown:
         page = f", page {quote['page']}" if quote["page"] and quote["source_id"] != "you" else ""
         title = titles.get(quote["source_id"], "What you said")
         print(f'       "{quote["text"]}" ({title}{page})')
+    if more := len(claim["quotes"]) - len(shown):
+        print(f"       and {more} more, see: social-agent steps")

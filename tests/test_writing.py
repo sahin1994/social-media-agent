@@ -5,6 +5,7 @@ from social_agent.model import ModelError
 from social_agent.passages import Quote
 from social_agent.profile import Profile
 from social_agent.research import Note
+from social_agent.sources import Source
 from social_agent.writing import Draft, Questions, write_draft, write_questions
 
 NOTES = [
@@ -99,3 +100,20 @@ def test_signs_that_do_not_belong_in_a_post_are_cleaned():
     (draft, _), _ = write(messy)
     assert draft.openings[:2] == ["First line.", "Second, line."]
     assert draft.body == "A b\n\nc, d"
+
+
+def test_one_work_on_two_sites_is_shown_as_one_source():
+    notes = [
+        Note(source_id=i, quotes=[Quote(text=f"Fact {i}.", source_id=i, page=None)]) for i in "ab"
+    ]
+    sources = [
+        Source(id="a", title="One Study", url="https://a.com/x", pages=[]),
+        Source(id="b", title="One study ", url="https://b.org/y", pages=[]),
+    ]
+    model = Scripted(Questions(questions=["A?", "B?"]))
+    write_questions("Agents", notes, sources, model)
+    text = model.prompts[0]
+    assert text.count("<source>") == 1
+    assert "One Study (a.com and b.org)" in text
+    assert "Fact a." in text
+    assert "Fact b." in text

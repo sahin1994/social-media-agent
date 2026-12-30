@@ -9,6 +9,7 @@ from social_agent.search import (
     Result,
     Search,
     SearchBlocked,
+    SearchOff,
     SearxngEngine,
     TavilyEngine,
 )
@@ -25,6 +26,11 @@ class Engine:
             list(replies),
             [],
         )
+
+    is_on = True
+
+    def is_ready(self):
+        return self.is_on
 
     def search(self, query):
         self.asked.append(query)
@@ -115,6 +121,26 @@ def test_nothing_found_is_not_the_same_as_blocked(setup):
 def test_the_next_engine_is_asked_when_one_finds_nothing(setup):
     search, _ = setup(Engine("Google", []), Engine("Yahoo"))
     assert search.run(setup.run, "agents", 6).results == ONE
+
+
+def test_a_search_service_that_is_off_sends_nothing_and_uses_no_search(setup):
+    google = Engine("Google")
+    google.is_on = False
+    search, _ = setup(google)
+    sent = []
+    with pytest.raises(SearchOff, match="not running"):
+        search.run(setup.run, "agents", 1, lambda *words: sent.append(words))
+    assert (sent, google.asked) == ([], [])
+    google.is_on = True
+    assert search.run(setup.run, "agents", 1).results == ONE
+
+
+def test_an_engine_that_is_off_is_passed_over(setup):
+    google, tavily = Engine("Google"), Engine("Tavily")
+    google.is_on = False
+    search, _ = setup(google, tavily)
+    assert search.run(setup.run, "agents", 1).engine == "Tavily"
+    assert google.asked == []
 
 
 def test_a_post_has_a_limit(setup):

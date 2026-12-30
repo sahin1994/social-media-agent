@@ -7,8 +7,8 @@ from typing import Protocol
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from social_agent import searxng
 from social_agent.profile import PrivateName, find_names
-from social_agent.searxng import ADDRESS
 from social_agent.store import Store
 
 PER_HOUR = 30  # Google began refusing after about 60 in half an hour
@@ -33,9 +33,15 @@ class SearchBlocked(Exception):
     """The search did not work. This says nothing about what is on the web."""
 
 
+class SearchOff(SearchBlocked):
+    """No search can work now, and nothing was sent."""
+
+
 class Engine(Protocol):
     name: str
     site: str
+
+    def is_ready(self) -> bool: ...
 
     def search(self, query: str) -> list[Result]: ...
 
@@ -67,10 +73,13 @@ class Search:
         if saved := self._store.saved_search(key, now - KEEP_SECONDS):
             engine, results = saved
             return Found(results=results, engine=engine, note="A saved result, nothing was sent")
+        ready = [e for e in self._engines if e.is_ready()]
+        if not ready:
+            raise SearchOff("The search service is not running")
         self._keep_to_limits(run_id, limit, now)
 
         problems: list[str] = []
-        for engine in self._engines:
+        for engine in ready:
             sent(engine.site, query)
             try:
                 results = engine.search(query)
@@ -81,11 +90,11 @@ class Search:
                 self._save(run_id, key, engine.name, results)
                 note = f"{'; '.join(problems)}, so {engine.name} was used" if problems else ""
                 return Found(results=results, engine=engine.name, note=note)
-        if problems or not self._engines:
+        if problems:
             self._save(run_id, key, "", [])
-            raise SearchBlocked("; ".join(problems) or "No search engine is set up")
-        self._save(run_id, key, self._engines[-1].name, [])
-        return Found(results=[], engine=self._engines[-1].name)
+            raise SearchBlocked("; ".join(problems))
+        self._save(run_id, key, ready[-1].name, [])
+        return Found(results=[], engine=ready[-1].name)
 
     def _keep_to_limits(self, run_id: str, limit: int, now: float) -> None:
         if len(self._store.search_times(0, run_id)) >= limit:
@@ -112,10 +121,13 @@ class SearxngEngine:
         self._engine = engine
         self._client = client or httpx.Client(timeout=20, trust_env=False)
 
+    def is_ready(self) -> bool:
+        return searxng.is_running()
+
     def search(self, query: str) -> list[Result]:
         asked = {"q": query, "engines": self._engine, "format": "json"}
         try:
-            reply = self._client.get(f"{ADDRESS}/search", params=asked)
+            reply = self._client.get(f"{searxng.ADDRESS}/search", params=asked)
         except httpx.TimeoutException as e:
             raise SearchBlocked(f"{self.name} was too slow") from e
         except httpx.HTTPError as e:
@@ -135,6 +147,9 @@ class TavilyEngine:
     def __init__(self, key: str, client: httpx.Client | None = None):
         self._key = key
         self._client = client or httpx.Client(timeout=20)
+
+    def is_ready(self) -> bool:
+        return True
 
     def search(self, query: str) -> list[Result]:
         try:

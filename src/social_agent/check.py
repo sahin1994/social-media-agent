@@ -5,6 +5,7 @@ come from the source, and code compares the numbers, so a model cannot approve a
 meaning is judged by the model alone.
 """
 
+import re
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from typing import Literal
@@ -221,7 +222,14 @@ def _missing(claim: str, quotes: list[Quote], titles: dict[str, str]) -> list[Nu
     return [n for n in missing if n.unit or missing_numbers(n.text, title)]
 
 
+_SENTENCE_NUMBERS = re.compile(
+    r"(?:the )?sentences? \[?\d+\]?(?:(?:,| and|, and) \[?\d+\]?)*", re.IGNORECASE
+)
+
+
 def _joined(notes: Iterable[str]) -> str:
     # Models sometimes write "(empty)" when they were asked to leave it empty
-    kept = (n.strip() for n in notes if n.strip("() .").lower() not in ("", "empty", "none"))
-    return "; ".join(dict.fromkeys(kept))
+    kept = (n.strip(" .") for n in notes if n.strip("() .").lower() not in ("", "empty", "none"))
+    text = "; ".join(dict.fromkeys(kept))
+    # The person never sees the numbers of the sentences
+    return _SENTENCE_NUMBERS.sub(lambda m: "the source" if m.start() else "The source", text)

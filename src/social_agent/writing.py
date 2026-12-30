@@ -148,16 +148,18 @@ def _plain(text: str) -> str:
 
 
 def _facts(notes: Sequence[Note], sources: Sequence[Source]) -> str:
-    boxes = []
+    # A study and the page about it often have the same title. Shown as two sources,
+    # the model writes about two studies.
+    works: dict[str, list[Source]] = {}
     for source in sources:
-        facts = [" ".join(q.text for q in n.quotes) for n in notes if n.source_id == source.id]
+        works.setdefault(" ".join(source.title.lower().split()), []).append(source)
+    boxes = []
+    for same in works.values():
+        ids = {s.id for s in same}
+        facts = [" ".join(q.text for q in n.quotes) for n in notes if n.source_id in ids]
         if facts:
-            inside = "\n".join(
-                [
-                    f"Title: {source.title} ({httpx.URL(source.url).host})",
-                    *(f"- {f}" for f in facts),
-                ]
-            )
+            sites = " and ".join(dict.fromkeys(httpx.URL(s.url).host for s in same))
+            inside = "\n".join([f"Title: {same[0].title} ({sites})", *(f"- {f}" for f in facts)])
             boxes.append(f"<source>\n{inside.translate(NO_TAGS)}\n</source>")
     return "\n".join(boxes) or "none were found"
 
