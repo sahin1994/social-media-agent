@@ -207,7 +207,7 @@ function Left({ steps }: { steps: Step[] }) {
             </details>
           </li>
         ))}
-        <li><b>{sites.length > 0 ? "Nothing else" : "Nothing"}</b><p className="small">Your answers and the draft stayed here.</p></li>
+        <li><b>{sites.length > 0 ? "Nothing else" : "Nothing"}</b><p className="small">Your answers are never sent. If a sentence of the draft has no source, it is searched for, and you see it above.</p></li>
       </ul>
     </section>
   );

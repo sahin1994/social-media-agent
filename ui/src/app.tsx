@@ -44,7 +44,7 @@ export function App() {
         </ul>
         <footer>
           <strong>Running on this computer</strong>
-          Your drafts stay here until you publish. Only searches and page visits leave it.
+          The agent works and saves everything here. Only searches and page visits leave it.
         </footer>
       </nav>
       <main id="main" tabIndex={-1}>

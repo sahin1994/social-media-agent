@@ -46,7 +46,7 @@ export function Settings() {
               <div><button className="button" onClick={() => void refetch()}>Check again</button></div>
             </>
           ) : (
-            <p><b>{status.model.name}</b> is ready. It runs on this computer, and nothing you write is sent to a company.</p>
+            <p><b>{status.model.name}</b> is ready. It runs on this computer, so no company reads along while it writes.</p>
           )}
           {!status.model.tested && <p>This model has not passed the claim test, so "Supported" is shown as "Looks supported, read the quote".</p>}
           {status.memory_gb < 16 && <p>This computer has {status.memory_gb} GB of memory. The model needs about 16 GB, so it may be very slow.</p>}
@@ -54,7 +54,7 @@ export function Settings() {
       )}
       <section className="card stack">
         <h2>Web search</h2>
-        <p>Searches go from this computer to Google and Yahoo. Without it you can still give pages to read.</p>
+        <p>Searches go from this computer to Google and Yahoo. They hold words from your idea, and a sentence of the draft if it has no source yet. Without web search you can still give pages to read.</p>
         <SearchSwitch />
       </section>
       <PrivateNames />
