@@ -84,3 +84,43 @@ def test_a_model_that_is_not_installed_raises_a_clear_error():
     m, _ = ollama(404)
     with pytest.raises(ModelUnavailable, match="model 'tiny' not found"):
         m.ask("Hello", Word)
+
+
+def test_reports_every_try():
+    calls = []
+    m, _ = ollama("not json", '{"word": "yes"}')
+    m.on_call = calls.append
+    m.ask("Hello", Word)
+    assert [(c.answer, bool(c.error)) for c in calls] == [
+        ("not json", True),
+        ('{"word": "yes"}', False),
+    ]
+    assert calls[0].model == "tiny"
+    assert calls[0].prompt.startswith("Hello")
+
+
+def test_reports_a_call_that_failed():
+    calls = []
+    m, _ = ollama(httpx.ConnectError("refused"))
+    m.on_call = calls.append
+    with pytest.raises(ModelUnavailable):
+        m.ask("Hello", Word)
+    assert "Is Ollama running" in calls[0].error
+
+
+def test_a_prompt_that_does_not_fit_is_never_sent():
+    m, sent = ollama('{"word": "yes"}')
+    with pytest.raises(ModelError, match="too long"):
+        m.ask("word " * 10_000, Word)
+    assert sent == []
+
+
+def test_an_answer_to_a_cut_prompt_is_not_used():
+    # Ollama drops the start of a prompt that is too long, without an error
+    def answer(_):
+        reply = {"message": {"content": '{"word": "yes"}'}, "prompt_eval_count": 16_384}
+        return httpx.Response(200, json=reply)
+
+    m = OllamaModel("tiny", client=httpx.Client(transport=httpx.MockTransport(answer)))
+    with pytest.raises(ModelError, match="too long"):
+        m.ask("Hello", Word)

@@ -1,0 +1,52 @@
+"""Record what every step got, what it gave, and what it sent out of the computer."""
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any, Literal
+
+from social_agent.model import ModelCall
+from social_agent.store import SavedStep, Store
+
+Kind = Literal["AI model", "search and reading", "plain code", "waiting for you"]
+
+
+class Step:
+    def __init__(self) -> None:
+        self.output: Any = None
+        self.calls: list[ModelCall] = []
+        self.sent_out: list[dict[str, str]] = []
+
+    def sent(self, site: str, words: str) -> None:
+        self.sent_out.append({"site": site, "words": words})
+
+
+class Recorder:
+    def __init__(
+        self, store: Store, run_id: str, on_step: Callable[[SavedStep], None] | None = None
+    ):
+        self._store, self._run_id, self._on_step = store, run_id, on_step
+        self._open: Step | None = None
+
+    @contextmanager
+    def step(self, name: str, kind: Kind, why: str = "", input: Any = None) -> Iterator[Step]:
+        """Saved when it starts, so a step that was cut off can still be seen."""
+        number = self._store.start_step(self._run_id, name, kind, why, input)
+        step, error = Step(), ""
+        self._open = step
+        try:
+            yield step
+        except BaseException as e:
+            error = str(e) or type(e).__name__
+            raise
+        finally:
+            self._open = None
+            saved = self._store.end_step(
+                self._run_id, number, step.output, step.calls, step.sent_out, error
+            )
+            if self._on_step:
+                self._on_step(saved)
+
+    def add_call(self, call: ModelCall) -> None:
+        if self._open is None:
+            raise RuntimeError("A model was asked outside a recorded step")
+        self._open.calls.append(call)

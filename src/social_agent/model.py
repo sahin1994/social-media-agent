@@ -1,10 +1,16 @@
 """Ask a local model a question and get an answer in a fixed form."""
 
 import json
+import time
+from collections.abc import Callable
 from typing import Protocol
 
 import httpx
 from pydantic import BaseModel, ValidationError
+
+WINDOW = 16_384  # tokens a model can see at once, with its answer
+MAX_ANSWER = 1_500  # stops a model that keeps writing without end
+MAX_PROMPT = 40_000  # characters. Text full of numbers takes one token for about 2.7 of them
 
 
 class ModelError(Exception):
@@ -13,6 +19,16 @@ class ModelError(Exception):
 
 class ModelUnavailable(ModelError):
     """The model cannot be used at all, so asking something else will not help."""
+
+
+class ModelCall(BaseModel):
+    model: str
+    prompt: str
+    answer: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    seconds: float = 0
+    error: str = ""
 
 
 class Model(Protocol):
@@ -27,35 +43,48 @@ class OllamaModel:
         name: str,
         url: str = "http://127.0.0.1:11434",
         client: httpx.Client | None = None,
+        on_call: Callable[[ModelCall], None] | None = None,
     ):
-        self.name = name
+        self.name, self.on_call = name, on_call
         self._url = f"{url}/api/chat"
         self._client = client or httpx.Client(timeout=httpx.Timeout(180, connect=5))
 
     def ask[T: BaseModel](self, prompt: str, answer: type[T]) -> T:
-        # At temperature 0 a repeated question gets the same answer, so the second try differs
-        for temperature in (0, 0.4):
-            try:
-                text = self._send(prompt, answer, temperature)
-                # Some models put a sentence or a code fence around the answer
-                return answer.model_validate_json(text[text.find("{") : text.rfind("}") + 1])
-            except ValidationError:
-                continue
-        raise ModelError(f"{self.name} did not answer in the expected form")
-
-    def _send(self, prompt: str, answer: type[BaseModel], temperature: float) -> str:
         schema = answer.model_json_schema()
         # Some models ignore "format" when thinking is off, so the form is also asked for in words
         prompt += "\n\nAnswer with JSON only, no other text. It must fit this schema:\n"
         prompt += json.dumps(schema)
+        if len(prompt) > MAX_PROMPT:
+            raise ModelError(f"The question was too long for {self.name}")
+        # At temperature 0 a repeated question gets the same answer, so the second try differs
+        for temperature in (0, 0.4):
+            call = ModelCall(model=self.name, prompt=prompt)
+            started = time.monotonic()
+            try:
+                self._send(call, schema, temperature)
+                # Some models put a sentence or a code fence around the answer
+                text = call.answer
+                return answer.model_validate_json(text[text.find("{") : text.rfind("}") + 1])
+            except ValidationError:
+                call.error = "The answer did not have the expected form"
+            except ModelError as e:
+                call.error = str(e)
+                raise
+            finally:
+                call.seconds = round(time.monotonic() - started, 1)
+                if self.on_call:
+                    self.on_call(call)
+        raise ModelError(f"{self.name} did not answer in the expected form")
+
+    def _send(self, call: ModelCall, schema: dict, temperature: float) -> None:
+        """Fills in the answer."""
         body = {
             "model": self.name,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": call.prompt}],
             "format": schema,
             "stream": False,
             "think": False,
-            # num_predict stops a model that keeps writing without end
-            "options": {"temperature": temperature, "num_ctx": 16384, "num_predict": 1500},
+            "options": {"temperature": temperature, "num_ctx": WINDOW, "num_predict": MAX_ANSWER},
         }
         try:
             reply = self._client.post(self._url, json=body)
@@ -67,6 +96,11 @@ class OllamaModel:
             kind = ModelUnavailable if reply.status_code == 404 else ModelError
             raise kind(f"Ollama answered with an error: {reply.text[:200]}")
         try:
-            return reply.json()["message"]["content"]
+            data = reply.json()
+            call.answer = data["message"]["content"]
+            call.tokens_in = data.get("prompt_eval_count") or 0
+            call.tokens_out = data.get("eval_count") or 0
         except (ValueError, KeyError, TypeError) as e:
             raise ModelError("Ollama gave an answer that could not be read") from e
+        if call.tokens_in > WINDOW - MAX_ANSWER:  # Ollama cuts a long prompt without an error
+            raise ModelError(f"The question was too long for {self.name}")
