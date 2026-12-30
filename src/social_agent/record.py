@@ -59,15 +59,31 @@ def about(step: SavedStep, length: int = 0) -> str:
     """One line about what came out."""
     output = step.output if isinstance(step.output, dict) else {}
     match step.name:
+        case _ if step.ended is None:
+            text = ""  # there is nothing to tell yet
         case "Decide what to do":
-            text = f"{output.get('tool', '')} {output.get('query', '')} {output.get('problem', '')}"
+            numbers = " and ".join(map(str, output.get("results", [])))
+            text = {
+                "search_web": f"Search for: {output.get('query')}",
+                "read_pages": f"Read results {numbers}",
+                "finish": "Enough is known",
+            }.get(output.get("tool", ""), "")
+            text = f"{text}. {output['problem']}" if output.get("problem") else text
         case "Search the web":
-            text = output.get("blocked") or f"{len(output.get('results', []))} results"
+            text = output.get("blocked") or _count(output.get("results", []), "result")
+        case "Open pages":
+            text = f"{_count(output.get('read', []), 'page')} read"
+            if output.get("blocked"):
+                text += f", {len(output['blocked'])} not possible"
         case "Take notes":
-            text = f"{len(output.get('notes', []))} notes from {step.input}"
+            text = f"{_count(output.get('notes', []), 'note')} from {step.input}"
         case "Check a claim":
             text = f"{output.get('result', '')}: {step.input}"
         case _:
             text = ""
     text = " ".join(str(text).split())
     return text if not length or len(text) <= length else f"{text[: length - 1]}…"
+
+
+def _count(things: list[Any], name: str) -> str:
+    return f"{len(things)} {name}{'' if len(things) == 1 else 's'}"

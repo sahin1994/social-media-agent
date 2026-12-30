@@ -28,6 +28,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/social_agent"]
+artifacts = ["src/social_agent/ui_dist"]  # built from ui/, not in Git
 
 [tool.ruff]
 line-length = 100

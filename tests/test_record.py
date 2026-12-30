@@ -1,8 +1,8 @@
 import pytest
 
 from social_agent.model import ModelCall
-from social_agent.record import Recorder
-from social_agent.store import Store
+from social_agent.record import Recorder, about
+from social_agent.store import SavedStep, Store
 
 CALL = ModelCall(model="tiny", prompt="Q", answer="A", tokens_in=3, tokens_out=1, seconds=0.5)
 
@@ -66,3 +66,22 @@ def test_steps_are_numbered_and_reported_as_they_end(store):
 def test_a_call_outside_a_step_is_not_lost_silently(store):
     with pytest.raises(RuntimeError):
         Recorder(store, store.new_run("x").id).add_call(CALL)
+
+
+def test_a_step_is_described_in_plain_words():
+    def step(name, output, input=None, ended=1.0):
+        return SavedStep(
+            number=1, name=name, kind="plain code", why="", sent=[], error="",
+            input=input, output=output, calls=[], started=0, ended=ended,
+        )  # fmt: skip
+
+    chosen = {"tool": "search_web", "query": "agent tests", "results": [], "problem": ""}
+    assert about(step("Decide what to do", chosen)) == "Search for: agent tests"
+    chosen = {"tool": "read_pages", "query": "", "results": [2, 6], "problem": ""}
+    assert about(step("Decide what to do", chosen)) == "Read results 2 and 6"
+    chosen = {"tool": "finish", "query": "", "results": [], "problem": ""}
+    assert about(step("Decide what to do", chosen)) == "Enough is known"
+    opened = {"read": ["A study"], "blocked": ["x.com: A robot check", "y.com: Gone"]}
+    assert about(step("Open pages", opened)) == "1 page read, 2 not possible"
+    assert about(step("Take notes", {"notes": [1]}, "A study")) == "1 note from A study"
+    assert about(step("Take notes", None, "A study", ended=None)) == ""

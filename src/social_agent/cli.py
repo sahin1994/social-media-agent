@@ -24,7 +24,7 @@ from social_agent.review import ReplyError
 from social_agent.store import Busy, SavedStep, Store
 from social_agent.writing import MAX_CHARS
 
-PORT = 8040
+PORT = 8060
 HELP = """\
   s 3 source           use the source's own words for claim 3
   s 3 guess            mark it as your guess, so readers can tell

@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-const server = "http://127.0.0.1:8040";
+const server = "http://127.0.0.1:8060";
 
 export default defineConfig({
   plugins: [react()],
