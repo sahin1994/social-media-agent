@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { type FullStep, type Step, useAct, useLive, usePost, usePosts, useStep, useSteps } from "../api";
 import { Now, Problem, StepIcon, Title } from "../parts";
@@ -41,6 +41,12 @@ function Steps({ id }: { id: string }) {
   const [picked, setPicked] = useState<number | null>(null);
   // Until the person picks one, the newest step is shown
   const step = steps.find((s) => s.number === picked) ?? steps.at(-1);
+  const detail = useRef<HTMLDivElement>(null);
+  const pick = (number: number) => {
+    setPicked(number);
+    // In a narrow window the details stand below all steps
+    if (matchMedia("(max-width: 1080px)").matches) detail.current?.scrollIntoView();
+  };
   const total = steps.reduce((sum, s) => sum + took(s), 0) || 1;
   let before = 0;
 
@@ -52,7 +58,7 @@ function Steps({ id }: { id: string }) {
         id={id} doing={post.doing} note={post.run.note} steps={steps} onCarryOn={() => void act("continue")}
         link={<Link className="button" to={`/posts/${id}`}>Open the post</Link>}
       />
-      <div className="columns" style={{ gridTemplateColumns: undefined, marginTop: 0 }}>
+      <div className="columns" style={{ marginTop: 0 }}>
         <div className="stack">
           <section className="card did">
             <h2>Steps</h2>
@@ -63,7 +69,7 @@ function Steps({ id }: { id: string }) {
                 const color = s.error ? "failed" : s.kind === "search and reading" ? "search" : s.kind === "AI model" ? "" : "code";
                 return (
                   <li key={s.number}>
-                    <button aria-pressed={s === step} onClick={() => setPicked(s.number)}>
+                    <button aria-pressed={s === step} onClick={() => pick(s.number)}>
                       <StepIcon step={s} />
                       <span className="what">
                         <span style={{ fontWeight: 600 }}>{s.name}</span>
@@ -82,7 +88,7 @@ function Steps({ id }: { id: string }) {
             <Left steps={steps} />
           </div>
         </div>
-        {step && <Detail id={id} step={step} live={step.ended ? "" : live} />}
+        <div ref={detail} className="detail">{step && <Detail id={id} step={step} live={step.ended ? "" : live} />}</div>
       </div>
     </>
   );
@@ -95,7 +101,7 @@ function Detail({ id, step, live }: { id: string; step: Step; live: string }) {
   const [view, setView] = useState<(typeof VIEWS)[number]>("In plain words");
   const tokens = full?.calls.reduce((n, c) => n + c.tokens_in + c.tokens_out, 0) ?? 0;
   return (
-    <section className="card stack" aria-label="One step" style={{ position: "sticky", top: 16 }}>
+    <section className="card stack" aria-label="One step" style={{ paddingInline: 20 }}>
       <div>
         <span className="tag">{step.kind === "AI model" ? "AI model" : step.kind[0]!.toUpperCase() + step.kind.slice(1)}</span>
         <h2 style={{ marginTop: 10, fontSize: 24 }}>{step.name}</h2>

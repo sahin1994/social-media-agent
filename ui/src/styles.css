@@ -65,7 +65,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .button.sun:hover { background: #ffec85; }
 .button.wide { width: 100%; }
 .only-narrow { display: none; }
-.link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: light-dark(#2b34d6, #ffe24a); font-weight: 500; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.link { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: light-dark(#2b34d6, #ffe24a); font-weight: 500; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
 .on-color .link { color: inherit; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 6px; background: none; }
 .icon-button:hover:not(:disabled) { background: var(--soft); }
@@ -127,7 +127,7 @@ main { min-width: 0; }
 .tag.wrong { background: var(--wrong); }
 
 /* Two columns that become one */
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 24px 28px; align-items: start; margin-top: 24px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px 28px; align-items: start; margin-top: 24px; }
 .read { padding: 20px 22px; border-radius: 10px; background: var(--supported); }
 .read li { padding: 14px 0; border-top: 1px solid color-mix(in srgb, var(--supported-ink) 30%, transparent); overflow-wrap: anywhere; }
 .read li:first-child { border-top: 0; }
@@ -152,10 +152,11 @@ main { min-width: 0; }
 .unsure { --back: var(--unsure); --word: var(--unsure-ink); }
 .yours { --back: var(--yours); --word: var(--yours-ink); }
 .checking { --back: var(--soft); --word: var(--quiet); }
-.note { border: 2px solid transparent; border-radius: 8px; background: var(--back); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.note { position: relative; border: 2px solid transparent; border-radius: 8px; background: var(--back); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .note.picked { border-color: var(--ink); }
 .note > button { display: block; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left; }
 .note .result { display: flex; align-items: center; gap: 7px; color: var(--word); font-weight: 600; }
+.note .sentence { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .note .more { display: grid; gap: 10px; padding: 0 14px 14px; }
 .note blockquote { margin: 0; padding: 10px 12px; border-radius: 5px; background: var(--card); font-family: var(--person); font-size: 16px; line-height: 1.5; }
 .note cite { display: block; margin-top: 6px; font-size: 14px; font-style: normal; }
@@ -170,8 +171,8 @@ main { min-width: 0; }
 /* Publish */
 .stage { display: grid; justify-items: center; gap: 18px; padding: 28px 20px 32px; border-radius: 10px; background: light-dark(#2b34d6, #0f1024); color: #fff; }
 .stage :focus-visible { outline-color: var(--sun); }
-.tabs { display: flex; flex-wrap: wrap; gap: 0 20px; }
-.tabs button { min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.tabs button { white-space: nowrap; min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 600; }
 .tabs button[aria-selected="true"], .tabs button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--main); }
 .stage .tabs button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--sun); }
 .feed { width: 100%; max-width: 360px; padding: 18px; border-radius: 8px; background: #fff; color: #17183a; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -184,6 +185,9 @@ main { min-width: 0; }
 .dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--back, var(--yours)); color: var(--word, var(--ink)); }
 
 /* Agent activity */
+.detail { position: sticky; top: 16px; }
+.detail .tabs { gap: 0 12px; }
+.detail .tabs button { font-size: 14px; }
 .did li button { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(70px, 0.7fr); gap: 4px 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
 .did li button:hover { background: var(--soft); }
 .did li button[aria-pressed="true"] { background: var(--yours); }
@@ -201,7 +205,7 @@ main { min-width: 0; }
 .value ul { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
 .facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .facts dd { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px; align-items: start; }
 summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: 15px; cursor: pointer; }
 summary::before { content: "+"; width: 20px; font-weight: 700; }
 details[open] > summary::before { content: "\2212"; }
@@ -211,6 +215,8 @@ dialog::backdrop { background: rgb(15 16 36 / 0.55); }
 
 @media (max-width: 1080px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
+  .note .sentence { position: static; display: block; width: auto; height: auto; clip-path: none; margin-bottom: 4px; font-family: var(--person); font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  .detail { position: static; }
   .note { margin-top: 12px !important; } /* below the text there is no sentence to stand next to */
 }
 @media (max-width: 760px) {
@@ -219,7 +225,7 @@ dialog::backdrop { background: rgb(15 16 36 / 0.55); }
   .app { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; gap: 10px; padding: 12px 16px; }
   .side ul { display: flex; flex-wrap: wrap; }
-  .side footer { display: none; }
+  .side footer, .side li svg { display: none; }
   .side .top { display: flex; align-items: center; justify-content: space-between; }
   .steps { padding: 8px 16px; }
   .steps ol { gap: 0 18px; }

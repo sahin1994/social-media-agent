@@ -62,7 +62,7 @@ def about(step: SavedStep, length: int = 0) -> str:
         case _ if step.ended is None:
             text = ""  # there is nothing to tell yet
         case "Decide what to do":
-            numbers = " and ".join(map(str, output.get("results", [])))
+            numbers = ", ".join(map(str, output.get("results", [])))
             text = {
                 "search_web": f"Search for: {output.get('query')}",
                 "read_pages": f"Read results {numbers}",
@@ -77,12 +77,38 @@ def about(step: SavedStep, length: int = 0) -> str:
                 text += f", {len(output['blocked'])} not possible"
         case "Take notes":
             text = f"{_count(output.get('notes', []), 'note')} from {step.input}"
+        case "Your decision":
+            text = _decision(step.input if isinstance(step.input, dict) else {})
+        case "Change the draft":
+            text = f"You asked: {step.input}"
         case "Check a claim":
             text = f"{output.get('result', '')}: {step.input}"
         case _:
             text = ""
     text = " ".join(str(text).split())
     return text if not length or len(text) <= length else f"{text[: length - 1]}…"
+
+
+def _decision(reply: dict[str, Any]) -> str:
+    match reply.get("do"):
+        case "settle":
+            return f"Settled claim {reply.get('claim')}: {reply.get('how')}"
+        case "open_with":
+            return f"Chose opening {reply.get('number')}"
+        case "allow_name":
+            return f"Allowed the name {reply.get('name')}"
+        case "cite":
+            return f"Sources: {reply.get('where')}"
+        case "change":
+            return f"Asked for a change: {reply.get('ask')}"
+        case do:
+            told = {
+                "approve": "Approved the text",
+                "edit": "Edited the text",
+                "undo": "Took the last change back",
+                "check_again": "Asked to check again",
+            }
+            return told.get(str(do), "")
 
 
 def _count(things: list[Any], name: str) -> str:

@@ -174,3 +174,18 @@ it("does not call a draft settled before it was checked", async () => {
   expect(screen.queryByText("Every claim is settled")).toBeNull();
   expect(screen.queryByRole("link", { name: "Preview and publish" })).toBeNull();
 });
+
+it("copies in the older way when the browser refuses the new one", async () => {
+  now = post({ post: draft({ claims: [claim("It works.")], open: [], why_not: [], approved: true }) });
+  const user = open("/posts/7/publish");
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("not allowed"));
+  let copied = "";
+  document.execCommand = () => {
+    copied = (document.activeElement as HTMLTextAreaElement).value;
+    return true;
+  };
+  await user.click(await screen.findByRole("button", { name: "Copy the post" }));
+  expect(await screen.findByText(/and paste it/)).toBeTruthy();
+  expect(copied).toBe(now.post!.final);
+  expect(document.querySelector("body > textarea")).toBeNull();
+});

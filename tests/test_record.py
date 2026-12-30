@@ -77,11 +77,15 @@ def test_a_step_is_described_in_plain_words():
 
     chosen = {"tool": "search_web", "query": "agent tests", "results": [], "problem": ""}
     assert about(step("Decide what to do", chosen)) == "Search for: agent tests"
-    chosen = {"tool": "read_pages", "query": "", "results": [2, 6], "problem": ""}
-    assert about(step("Decide what to do", chosen)) == "Read results 2 and 6"
+    chosen = {"tool": "read_pages", "query": "", "results": [2, 6, 9], "problem": ""}
+    assert about(step("Decide what to do", chosen)) == "Read results 2, 6, 9"
     chosen = {"tool": "finish", "query": "", "results": [], "problem": ""}
     assert about(step("Decide what to do", chosen)) == "Enough is known"
     opened = {"read": ["A study"], "blocked": ["x.com: A robot check", "y.com: Gone"]}
     assert about(step("Open pages", opened)) == "1 page read, 2 not possible"
     assert about(step("Take notes", {"notes": [1]}, "A study")) == "1 note from A study"
+    decided = {"do": "settle", "claim": 3, "how": "guess"}
+    assert about(step("Your decision", None, decided)) == "Settled claim 3: guess"
+    assert about(step("Your decision", None, {"do": "approve"})) == "Approved the text"
+    assert about(step("Change the draft", {"text": "New"}, "Shorter")) == "You asked: Shorter"
     assert about(step("Take notes", None, "A study", ended=None)) == ""

@@ -3,6 +3,7 @@ import { Link, Navigate } from "react-router";
 import type { Draft } from "../api";
 import { Icon } from "../icons";
 import { Title } from "../parts";
+import { copyText } from "../copy";
 import { count, day } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
@@ -25,12 +26,7 @@ function LastLook({ draft }: { draft: Draft }) {
   const tell = (reply: object) => act("reply", { ...reply, shown: draft.text });
 
   const copy = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-    } catch {
-      setCopied("failed");
-    }
+    setCopied((await copyText(text)) ? what : "failed");
   };
 
   return (
@@ -85,7 +81,7 @@ function LastLook({ draft }: { draft: Draft }) {
 
 function Preview({ text }: { text: string }) {
   const [wide, setWide] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true); // all of it, because it is the last look
   return (
     <section className="stage" aria-label="Preview">
       <div className="tabs">
@@ -95,7 +91,7 @@ function Preview({ text }: { text: string }) {
       <div className={`feed ${wide ? "desktop" : ""}`}>
         <div className="row"><span className="face"><Icon name="pen" /></span><strong>You</strong></div>
         <div className={`text ${open ? "" : "fold"}`}>{text}</div>
-        <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "show less" : "...see more"}</button>
+        <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show only the first lines" : "...see more"}</button>
       </div>
       <p className="small">Readers see only the first lines until they choose "see more".</p>
     </section>

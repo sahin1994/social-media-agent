@@ -197,6 +197,7 @@ function Note({ number, claim, titles, open, tested, disabled, onPick, tell }: N
   return (
     <article id={`note-${number}`} data-note={number} className={`note on-color ${color} ${open ? "picked" : ""}`}>
       <button aria-expanded={open} onClick={onPick}>
+        <span className="sentence">{claim.text}</span>
         <span className="result"><Icon name={icon} size={17} />{word}</span>
         {claim.settled ? <span>{SETTLED[claim.settled]}{claim.note ? `: ${claim.note}` : ""}</span> : claim.reason && (open || unsettled) ? <span>{claim.reason}</span> : null}
         {!open && !unsettled && !claim.settled && claim.quotes[0] && <span>{from(claim, titles)}</span>}
