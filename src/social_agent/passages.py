@@ -11,7 +11,7 @@ from social_agent.sources import Source
 
 MAX_CHARS = 1000
 MAX_SENTENCE = 400  # tables without sentence ends are cut into pieces of this size
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-Z0-9])")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-Z0-9])")
 _NEW_BLOCK = re.compile(r"[-*•|#>]|\d+[.)]\s")  # a list item, table row or heading
 _COMMON = frozenset(
     "a about an and are as at be been but by can did do does for from had has have how if in into "
@@ -78,7 +78,7 @@ def _sentences(text: str, by_line: bool = False) -> list[str]:
     blocks = _blocks(text) if by_line else [text]
     found = []
     for block in blocks:
-        for sentence in _SENTENCE_END.split(" ".join(block.split())):
+        for sentence in SENTENCE_END.split(" ".join(block.split())):
             while len(sentence) > MAX_SENTENCE:
                 cut = sentence.rfind(" ", 0, MAX_SENTENCE + 1)
                 cut = cut if cut > 0 else MAX_SENTENCE
