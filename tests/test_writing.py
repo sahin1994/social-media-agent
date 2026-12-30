@@ -117,3 +117,12 @@ def test_one_work_on_two_sites_is_shown_as_one_source():
     assert "One Study (a.com and b.org)" in text
     assert "Fact a." in text
     assert "Fact b." in text
+
+
+def test_the_text_does_not_begin_with_an_opening_again():
+    twice = Draft(openings=OPENINGS, body=f"{OPENINGS[0]}\n\n{GOOD.body}")
+    (draft, _), _ = write(twice)
+    assert draft.body == GOOD.body
+    only = Draft(openings=OPENINGS, body=OPENINGS[1])
+    (draft, _), _ = write(only)
+    assert draft.body == OPENINGS[1]

@@ -137,8 +137,12 @@ def _problems(draft: Draft, said: Sequence[str]) -> list[str]:
 
 
 def _clean(draft: Draft) -> Draft:
-    openings = [" ".join(_plain(o).split()) for o in draft.openings]
-    return Draft(openings=[o for o in openings if o], body=_plain(draft.body))
+    openings = [o for o in (" ".join(_plain(o).split()) for o in draft.openings) if o]
+    body = _plain(draft.body)
+    # An opening is put before the text, so the text must not begin with one
+    for opening in openings:
+        body = body.removeprefix(opening).lstrip() or body
+    return Draft(openings=openings, body=body)
 
 
 def _plain(text: str) -> str:

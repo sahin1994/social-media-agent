@@ -253,7 +253,7 @@ def test_only_what_changed_is_checked_again_and_the_approval_is_gone(build):
     agent.go_on(run, {"do": "approve"})
     brain.asked.clear()
     waiting = agent.go_on(run, {"do": "edit", "text": text + " I like that number."})
-    assert brain.asked == ["Kinds", "Compared"]
+    assert brain.asked == ["Kinds"]
     assert not waiting.data["approved"]
     assert agent.store.run(run).approved_text is None
     # The person typed it, so it is theirs
@@ -268,7 +268,8 @@ def test_another_opening_is_checked_with_the_line_that_leans_on_it(build):
     brain.asked.clear()
     waiting = agent.go_on(run, {"do": "open_with", "number": 2})
     assert waiting.data["text"].startswith(OPENINGS[1])
-    assert brain.asked == ["Kinds", "Compared"]  # the study is not asked again
+    # The study is not asked again, and exact words of the person need no model
+    assert brain.asked == ["Kinds"]
 
 
 @pytest.mark.parametrize("how", ["remove", "guess", "checked"])

@@ -330,3 +330,18 @@ def test_advice_that_comes_from_a_source_is_supported_by_it():
 def test_a_source_of_others_never_shows_an_experience(claim):
     done, _ = run(claim, Judge(a="same"), [A], words=YOU)
     assert done.result == Verdict.DOESNT_MATCH
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        ("Most failures I see are repeated fixes.", Verdict.YOUR_WORDS),
+        ("Most failures are repeated fixes.", Verdict.NOT_FOUND),  # says nothing about them
+        ("I read that 62% fail.", Verdict.NOT_FOUND),  # a number needs a source
+    ],
+)
+def test_a_fact_about_the_person_in_their_exact_words_is_theirs(text, result):
+    said = "most failures I see are repeated fixes. Most failures are repeated fixes. "
+    words = words_of(said + "I read that 62% fail.", [])
+    done, _ = run(fact(text), Judge(), [A], words=words)
+    assert done.result == result

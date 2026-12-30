@@ -1,0 +1,71 @@
+# The agent on the command line
+
+This is part 2 of the [build plan](build-plan.md): the whole way from an idea to an approved post, without a screen yet.
+
+## Start
+
+You need [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com) with the model `ornith:9b`.
+
+```bash
+uv sync
+uv run social-agent new "Agents repeat the same fix" --link https://example.com/a-study
+```
+
+The agent reads the pages, asks you two or three questions, writes a draft and checks every claim. Then you decide.
+
+| Command | What it does |
+|---|---|
+| `new "IDEA"` | Starts a post. `--link` gives a page to read, `--mine` gives your own page or repo |
+| `continue [ID]` | Carries on, also after a crash or Ctrl+C |
+| `runs`, `show ID` | Lists posts, shows one |
+| `steps ID [NUMBER]` | Shows what the agent did, what it sent and where, or one step in full |
+| `delete ID` | Deletes a post with its sources, steps and searches |
+| `search start`, `search stop` | The search service. It runs in Docker on your computer |
+| `profile` | Shows where your writing rules, sample posts and private names are kept |
+
+Without the search service the agent uses only your links and your words. Everything is kept in `~/.social-media-agent`.
+
+## The steps
+
+```mermaid
+flowchart LR
+    P[Open pages] --> N[Take notes] --> D{Decide}
+    D -->|search| S[Search the web] --> D
+    D -->|read| P
+    D -->|enough| Q[Write questions] --> A[/Your answers/] --> W[Write the draft]
+    W --> L[List the claims] --> C[Check each claim] --> R[/Your decision/]
+    R -->|edit or settle| L
+    R -->|approve| E[Approved text]
+```
+
+The model chooses what to do only at "Decide". There it can make at most 10 decisions, 6 searches and 12 page visits, and keep 5 sources. Every step is saved, so a stopped run loses at most the step it was in.
+
+## What a claim can be
+
+| Result | Meaning |
+|---|---|
+| Supported | A source says the same, and the quote is shown |
+| Your words | You said it, or you marked it as your guess |
+| Doesn't match | A source says something else, or you never said it |
+| Not found | Everything could be read, and nothing says it |
+| Couldn't check | A page or search did not work, so nobody knows |
+
+A post can only be approved when every open claim is settled: use the source's words, mark it as a guess, remove it, or say why you know it is true. Any change of the text cancels the approval, and only changed sentences are checked again.
+
+## What leaves your computer
+
+- The words of a search, and the addresses of pages. Every one is listed in the step that sent it.
+- Names on your "never mention" list are never searched, and they stop the approval until you allow them.
+- The model runs on your computer. LangGraph's tracing service is switched off in the code.
+
+## What the trials showed
+
+Three real runs with `ornith:9b` on a Mac with an M5 Pro took one to three minutes each, without the time to answer.
+
+- It wrote "I still feel faster" and "it ran the tests, saw them pass" for a person who never said so. Both were caught.
+- It described one study as two, because the study and the page about it were both given. Sources with the same title are now one.
+- A true sentence was marked "Doesn't match", because the model misread one of two sources. This needs one click from the person.
+
+On sentences written for the test, the check for the person's own words let through 0 of 13 invented ones in the group it was improved on, and 1 of 8 in a new group. It accepted 9 of 11 and 6 of 6 true ones. These groups are small and were written by the builder.
+
+These trials used given links. A full run with the search service is still open.

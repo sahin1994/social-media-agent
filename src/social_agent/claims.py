@@ -160,13 +160,31 @@ def check(
     def ask(among: Sequence[Source]) -> Check:
         return check_claim(claim.text, list(among), model, context=claim.before)
 
-    if claim.kind == "own":
+    if words and (quote := _said_exactly(claim.text, words)):
+        found = Check(
+            claim=claim.text, verdict=Verdict.YOUR_WORDS, reason="You said it", quotes=[quote]
+        )
+    elif claim.kind == "own":
         found = _own(claim, words, sources, own_sources, model)
     else:
         found = _fact(claim.text, ask, sources, blocked, find_more)
     return claim.model_copy(
         update={"result": found.verdict, "reason": found.reason, "quotes": found.quotes}
     )
+
+
+def _said_exactly(text: str, words: Source) -> Quote | None:
+    """What the person said about themselves needs no other source. A number still does."""
+    if not speaks_of_self(text) or find_numbers(text):
+        return None
+    wanted = _bare(text)
+    pages = (p for p in words.pages if f" {wanted} " in f" {_bare(p.text)} ")
+    page = next(pages, None)
+    return Quote(text=page.text, source_id=words.id, page=page.number) if page else None
+
+
+def _bare(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.lower()))
 
 
 def _own(
