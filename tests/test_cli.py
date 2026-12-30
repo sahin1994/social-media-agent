@@ -1,0 +1,134 @@
+import json
+
+import pytest
+from test_graph import FACT, OPENINGS, STUDY, Brain, build  # noqa: F401
+
+from social_agent import cli
+from social_agent.model import ModelUnavailable
+
+
+@pytest.fixture
+def person(build, tmp_path, monkeypatch, capsys):  # noqa: F811
+    """Types the given lines, one after the other, and sees what is printed."""
+    monkeypatch.setenv("SOCIAL_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.searxng, "is_running", lambda: False)
+
+    def run(*words, typed=(), brain=None):
+        lines = iter(typed)
+
+        def answer(question=""):
+            print(question)
+            try:
+                return next(lines)
+            except StopIteration:
+                raise EOFError from None
+
+        monkeypatch.setattr("builtins.input", answer)
+        monkeypatch.setattr(cli, "build_agent", lambda _: build(brain or Brain()))
+        code = cli.main(words)
+        shown = capsys.readouterr()
+        return code, shown.out + shown.err
+
+    return run
+
+
+START = ("new", "Agents repeat fixes", "--link", STUDY)
+SAID = ["I saw it last week.", ""]
+
+
+def test_from_an_idea_to_an_approved_post(person):
+    code, shown = person(*START, typed=[*SAID, "a"])
+    assert code == 0
+    assert "Did you see it?" in shown
+    assert f"Supported: {FACT}" in shown
+    assert f"- {STUDY.removeprefix('https://')}: {STUDY}" in shown
+    assert "Approved." in shown
+    assert "approved" in person("runs")[1]
+
+
+def test_leaving_keeps_everything_and_continue_asks_again(person):
+    _, shown = person(*START)
+    assert "social-agent continue 1" in shown
+    _, shown = person("continue", typed=SAID)
+    assert FACT in shown
+
+
+def test_a_decision_that_cannot_be_used_is_explained_and_asked_again(person):
+    typed = [*SAID, "what?", "o 9", "s 3 magic", "a"]
+    _, shown = person(*START, typed=typed)
+    assert "use the source's own words" in shown  # the help
+    assert "There is no opening 9" in shown
+    assert "This claim needs nothing" in shown
+    assert "Approved." in shown
+
+
+def test_settling_with_a_reason_of_several_words(person):
+    brain = Brain(body="I saw it last week.\n\nIn a test, 71% of people agreed.")
+    typed = [*SAID, "s 3 checked I read the whole report", "a"]
+    _, shown = person(*START, typed=typed, brain=brain)
+    assert "you checked it" in shown
+    assert "I read the whole report" in shown
+    assert "Approved." in shown
+
+
+def test_editing_uses_the_persons_editor(person, monkeypatch, tmp_path):
+    def editor(words, **_):
+        assert words[0] == "myeditor"
+        assert str(tmp_path) in words[-1]
+        with open(words[-1], "a") as f:
+            f.write(" I like it.")
+
+    monkeypatch.setenv("EDITOR", "myeditor")
+    monkeypatch.setattr(cli.subprocess, "run", editor)
+    _, shown = person(*START, typed=[*SAID, "e"])
+    assert "I like it." in shown
+
+
+def test_a_missing_model_is_explained(person):
+    brain = Brain()
+    brain.fail_at = 1
+    code, shown = person(*START, brain=brain)
+    assert code == 0
+    assert "Stopped: Is Ollama running?" in shown
+    assert "social-agent continue 1" in shown
+    assert isinstance(ModelUnavailable("x"), Exception)
+
+
+def test_steps_show_what_was_sent_and_one_step_in_full(person):
+    person(*START, typed=SAID)
+    _, shown = person("steps", "1")
+    assert f"sent to example.com: {STUDY}" in shown
+    _, shown = person("steps", "1", "1")
+    assert json.loads(shown)["name"] == "Open pages"
+    assert person("steps", "1", "99")[0] == 1
+
+
+def test_delete_asks_first(person):
+    person(*START)
+    person("delete", "1", typed=["n"])
+    assert "Agents repeat fixes" in person("runs")[1]
+    person("delete", "1", typed=["y"])
+    assert "Agents repeat fixes" not in person("runs")[1]
+
+
+@pytest.mark.parametrize(
+    "words", [("show", "7"), ("steps", "7"), ("continue", "7"), ("continue",), ("new", " ")]
+)
+def test_what_does_not_exist_is_said_plainly(person, words):
+    code, shown = person(*words)
+    assert code == 1
+    assert "Traceback" not in shown
+    assert shown.strip()
+
+
+def test_the_profile_is_created_once_and_a_broken_one_is_reported(person, tmp_path):
+    assert "0 private names" in person("profile")[1]
+    (tmp_path / "profile.json").write_text('{"never_mention": ["Acme"]}')
+    assert "1 private names" in person("profile")[1]
+    (tmp_path / "profile.json").write_text("{")
+    assert person("profile")[0] == 1
+
+
+def test_another_opening_is_offered(person):
+    _, shown = person(*START, typed=[*SAID, "o 2"])
+    assert f"{OPENINGS[1]}\n\nI saw it last week." in shown
