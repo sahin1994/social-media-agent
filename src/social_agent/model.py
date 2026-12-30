@@ -62,9 +62,7 @@ class OllamaModel:
             started = time.monotonic()
             try:
                 self._send(call, schema, temperature)
-                # Some models put a sentence or a code fence around the answer
-                text = call.answer
-                return answer.model_validate_json(text[text.find("{") : text.rfind("}") + 1])
+                return _read(call.answer, answer)
             except ValidationError:
                 call.error = "The answer did not have the expected form"
             except ModelError as e:
@@ -104,3 +102,19 @@ class OllamaModel:
             raise ModelError("Ollama gave an answer that could not be read") from e
         if call.tokens_in > WINDOW - MAX_ANSWER:  # Ollama cuts a long prompt without an error
             raise ModelError(f"The question was too long for {self.name}")
+
+
+def _read[T: BaseModel](text: str, answer: type[T]) -> T:
+    # Some models put a sentence or a code fence around the answer
+    text = text[text.find("{") : text.rfind("}") + 1]
+    try:
+        return answer.model_validate_json(text)
+    except ValidationError:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        # Others copy the shape of the schema and put the answer in its "properties"
+        if isinstance(data, dict) and isinstance(inner := data.get("properties"), dict):
+            return answer.model_validate(inner)
+        raise

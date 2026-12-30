@@ -15,7 +15,7 @@ from social_agent.sources import Source, read_source
 from social_agent.web import SourceBlocked
 
 SECTION = 24_000  # characters of a source the model reads at once
-MAX_SECTIONS = 6
+MAX_SECTIONS = 3  # the main part of a paper. The claim check still looks at the whole source
 MAX_NOTES = 12  # of one source
 PAGES_AT_ONCE = 3
 
@@ -53,8 +53,8 @@ Below is a part of a source, one numbered sentence per line. Pick up to {most} f
 help the post: what was found, important numbers, how it was tested, and limits that change the \
 meaning. Prefer what this source found itself over what it says about others.
 
-- notes: for each fact, "sentences" with the number of the sentence that states it (two or three \
-only if they are needed to understand it), and "about" with a few words that say what it is about.
+- notes: for each fact, "sentences" with the number of the sentence that states it. Add a \
+sentence next to it only if the fact cannot be understood without it.
 - why: one short sentence that says why this source is useful for the idea, or why it is not.
 
 If nothing here is about the idea, leave the notes empty.
@@ -109,7 +109,6 @@ class Status(BaseModel):
 
 class Picked(BaseModel):
     sentences: list[int]
-    about: str
 
 
 class SectionNotes(BaseModel):
@@ -121,7 +120,6 @@ class Note(BaseModel):
     """A fact in the source's own words."""
 
     source_id: str
-    about: str
     quotes: list[Quote]
 
 
@@ -213,7 +211,7 @@ def _sections(sentences: list[Quote]) -> list[list[Quote]]:
 def _note(source_id: str, picked: Picked, section: list[Quote]) -> Note | None:
     real = [n for n in dict.fromkeys(picked.sentences) if 1 <= n <= len(section)][:3]
     quotes = [section[n - 1] for n in sorted(real)]
-    return Note(source_id=source_id, about=picked.about, quotes=quotes) if quotes else None
+    return Note(source_id=source_id, quotes=quotes) if quotes else None
 
 
 def _same(query: str) -> str:

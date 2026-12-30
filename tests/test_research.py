@@ -16,36 +16,36 @@ TEXT = "Agents are popular. We follow 1,214 agent runs. In 62% of failed runs a 
 
 
 def picks(*notes, why="It reports the runs"):
-    return SectionNotes(why=why, notes=[Picked(sentences=s, about=a) for s, a in notes])
+    return SectionNotes(why=why, notes=[Picked(sentences=s) for s in notes])
 
 
 def test_a_note_holds_the_words_of_the_source():
-    model = Scripted(picks(([2, 3], "repeated fixes")))
+    model = Scripted(picks([2, 3]))
     found = take_notes("agents", source(TEXT), model)
     [note] = found.notes
     assert [q.text for q in note.quotes] == [
         "We follow 1,214 agent runs.",
         "In 62% of failed runs a fix came back.",
     ]
-    assert (note.source_id, note.quotes[0].page, note.about) == ("study", 1, "repeated fixes")
+    assert (note.source_id, note.quotes[0].page) == ("study", 1)
     assert found.why == "It reports the runs"
 
 
 def test_sentences_that_do_not_exist_are_left_out():
-    model = Scripted(picks(([2, 99], "a"), ([0], "b"), ([], "c")))
+    model = Scripted(picks([2, 99], [0], []))
     [note] = take_notes("agents", source(TEXT), model).notes
     assert [q.text for q in note.quotes] == ["We follow 1,214 agent runs."]
 
 
 def test_the_same_sentence_is_noted_once():
-    model = Scripted(picks(([2], "a"), ([2], "again")))
+    model = Scripted(picks([2], [2]))
     assert len(take_notes("agents", source(TEXT), model).notes) == 1
 
 
 def test_a_long_source_is_read_in_order_in_sections(monkeypatch):
     monkeypatch.setattr(research, "SECTION", 100)
     pages = [f"Page {i} says something about agents that is worth a note here." for i in range(4)]
-    model = Scripted(*[picks(([1], "x")) for _ in range(9)])
+    model = Scripted(*[picks([1]) for _ in range(9)])
     found = take_notes("agents", source(*pages), model)
     assert 2 <= len(model.prompts) <= 4
     assert [q.text for n in found.notes for q in n.quotes] == [
@@ -57,7 +57,7 @@ def test_says_how_much_of_a_very_long_source_was_read(monkeypatch):
     monkeypatch.setattr(research, "SECTION", 100)
     monkeypatch.setattr(research, "MAX_SECTIONS", 2)
     pages = [f"Page {i} says something about agents that is worth a note here." for i in range(8)]
-    model = Scripted(picks(([1], "x")), picks(([1], "x")))
+    model = Scripted(picks([1]), picks([1]))
     found = take_notes("agents", source(*pages), model)
     assert "Only the first 2 of 8 parts were read" in found.why
 
@@ -65,7 +65,7 @@ def test_says_how_much_of_a_very_long_source_was_read(monkeypatch):
 def test_one_section_without_a_usable_answer_does_not_lose_the_others(monkeypatch):
     monkeypatch.setattr(research, "SECTION", 100)
     pages = [f"Page {i} says something about agents that is worth a note here." for i in range(2)]
-    found = take_notes("agents", source(*pages), Scripted(ModelError("odd"), picks(([1], "x"))))
+    found = take_notes("agents", source(*pages), Scripted(ModelError("odd"), picks([1])))
     assert len(found.notes) == 1
     with pytest.raises(ModelError):
         take_notes("agents", source(*pages), Scripted(ModelError("odd"), ModelError("odd")))

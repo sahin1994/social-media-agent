@@ -124,3 +124,9 @@ def test_an_answer_to_a_cut_prompt_is_not_used():
     m = OllamaModel("tiny", client=httpx.Client(transport=httpx.MockTransport(answer)))
     with pytest.raises(ModelError, match="too long"):
         m.ask("Hello", Word)
+
+
+def test_unpacks_an_answer_that_copies_the_shape_of_the_schema():
+    m, sent = ollama('{"properties": {"word": "yes"}, "type": "object"}')
+    assert m.ask("Hello", Word) == Word(word="yes")
+    assert len(sent) == 1
