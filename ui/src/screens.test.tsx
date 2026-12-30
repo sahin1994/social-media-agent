@@ -166,3 +166,11 @@ it("says what happened when a screen breaks, instead of showing nothing", async 
   expect(await screen.findByText(/This screen could not be shown/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
 });
+
+it("does not call a draft settled before it was checked", async () => {
+  now = post({ doing: "running", wants: "", post: draft({ claims: [], text: "New text.", open: [], why_not: ["x"] }) });
+  open("/posts/7/draft");
+  expect(await screen.findByText("The claims are being checked")).toBeTruthy();
+  expect(screen.queryByText("Every claim is settled")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Preview and publish" })).toBeNull();
+});

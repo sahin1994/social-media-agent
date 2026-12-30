@@ -181,8 +181,6 @@ def check(
 
 def _said_exactly(text: str, words: Source) -> Quote | None:
     """A whole sentence of the person. "I doubt we saved time" does not say "we saved time"."""
-    if not speaks_of_self(text):
-        return None
     for page in words.pages:
         for sentence in split_draft(page.text):
             if _bare(sentence) == _bare(text) and not sentence.endswith("?"):

@@ -58,17 +58,19 @@ function Review({ draft }: { draft: Draft }) {
     if (after) pick(after - 1, "text");
   };
   const checking = draft.claims.filter((c) => c.kind !== "other" && !c.result).length;
+  const ready = draft.claims.length > 0 && checking === 0 && post.doing !== "running";
 
   return (
     <>
       <PostHeader>
         <span className="quiet" role="status">
           {checking > 0 ? `${count(checking, "claim")} still to check`
+            : !ready ? "The claims are being checked"
             : draft.open.length > 0 ? `${count(draft.open.length, "claim")} to settle before you can publish`
             : draft.names.length > 0 ? "A private name is in the text" : "Every claim is settled"}
         </span>
-        {draft.open.length > 0 && checking === 0 && <button className="button" onClick={next}>Go to next claim</button>}
-        {draft.open.length === 0 && checking === 0 && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
+        {draft.open.length > 0 && ready && <button className="button" onClick={next}>Go to next claim</button>}
+        {draft.open.length === 0 && ready && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
       </PostHeader>
       <div className="width stack">
         <div>

@@ -351,3 +351,14 @@ def test_a_whole_sentence_about_the_person_needs_no_model():
     assert (done.result, judge.prompts) == (Verdict.YOUR_WORDS, [])
     done, _ = run(fact(text), Judge(), [A], words=words)
     assert done.result == Verdict.NOT_FOUND  # an outside fact needs a source, whoever says it
+
+
+def test_an_opinion_in_the_exact_words_of_the_person_needs_no_model():
+    """Seen in the first trial of the web app. The model said "no" to the person's own sentence."""
+    words = words_of(
+        "Tests can be wrong", ["I start with nothing. If it scores, the test is broken."]
+    )
+    judge = Judge()
+    text = "If it scores, the test is broken."
+    done, _ = run(Claim(text=text, kind="own"), judge, words=words)
+    assert (done.result, judge.prompts) == (Verdict.YOUR_WORDS, [])

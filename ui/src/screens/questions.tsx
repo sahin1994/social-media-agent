@@ -73,6 +73,9 @@ function Form() {
                 />
               </div>
             ))}
+            <div className="only-narrow">
+              <button className="button main wide" disabled={busy || post.wants !== "answers"} onClick={() => void write()}>Write the draft</button>
+            </div>
           </div>
           <div className="stack">
             <Sources />
