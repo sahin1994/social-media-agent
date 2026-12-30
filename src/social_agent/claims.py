@@ -161,7 +161,7 @@ def check(
         return check_claim(claim.text, list(among), model, context=claim.before)
 
     if claim.kind == "own":
-        found = _own(claim, words, own_sources, model)
+        found = _own(claim, words, sources, own_sources, model)
     else:
         found = _fact(claim.text, ask, sources, blocked, find_more)
     return claim.model_copy(
@@ -169,11 +169,22 @@ def check(
     )
 
 
-def _own(claim: Claim, words: Source | None, own_sources: Sequence[Source], model: Model) -> Check:
+def _own(
+    claim: Claim,
+    words: Source | None,
+    sources: Sequence[Source],
+    own_sources: Sequence[Source],
+    model: Model,
+) -> Check:
     said = check_own_words(claim.text, words, model, claim.before) if words else None
     if said and said.verdict != Verdict.DOESNT_MATCH:
         return said
-    if own_sources:
+    if sources and not speaks_of_self(f"{claim.before} {claim.text}"):
+        # An opinion or advice that comes from a source and not from the person
+        shown = check_claim(claim.text, list(sources), model, context=claim.before)
+        if shown.verdict == Verdict.SUPPORTED:
+            return shown
+    elif own_sources:
         shown = check_claim(claim.text, list(own_sources), model, context=claim.before)
         if shown.verdict == Verdict.SUPPORTED:
             reason = "Your own source shows it"

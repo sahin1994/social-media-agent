@@ -312,3 +312,21 @@ def test_known_claims_are_kept_and_the_model_is_only_asked_about_something_new()
     changed = list_claims("Runs often fail. It hurts. Runs fail.", [], model, done)
     # "It hurts" now follows another sentence, so it is checked again
     assert [c.result for c in changed] == [None, None, Verdict.SUPPORTED]
+
+
+def test_advice_that_comes_from_a_source_is_supported_by_it():
+    claim = Claim(text="Then consider a bigger one.", kind="own")
+    done, asked = run(claim, Judge(a="same"), [A], words=YOU)
+    assert (done.result, done.quotes[0].source_id, asked) == (Verdict.SUPPORTED, "a", [])
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        Claim(text="I tested runs for a year.", kind="own"),
+        Claim(text="It took a year.", before="I tested runs.", kind="own"),
+    ],
+)
+def test_a_source_of_others_never_shows_an_experience(claim):
+    done, _ = run(claim, Judge(a="same"), [A], words=YOU)
+    assert done.result == Verdict.DOESNT_MATCH
