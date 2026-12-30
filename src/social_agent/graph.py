@@ -3,8 +3,11 @@
     open_pages -> take_notes -> decide <-> search_web
          ^                        |
          +------------------------+-> ask -> wait_for_answers -> write
-                                                                   |
-                                review <-> list_claims -> check_next
+         |                                         |               |
+         +----------- (a source is added) ---------+               v
+                              change_draft <- review <-> list_claims -> check_next
+
+After change_draft the claims are listed again, and check_next leads back to review.
 
 The model only chooses its own actions in "decide". Everything else has a fixed order.
 """
@@ -33,6 +36,7 @@ from social_agent.review import (
     Post,
     ReplyError,
     apply,
+    changed_by_model,
     final_text,
     names_left,
     sources_text,
@@ -42,7 +46,7 @@ from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
 from social_agent.store import SavedStep, State, Store
 from social_agent.web import SourceBlocked, check_address
-from social_agent.writing import write_draft, write_questions
+from social_agent.writing import change_text, write_draft, write_questions
 
 # LangGraph brings a service that can send every prompt to a company. It stays off, even if
 # the computer has it switched on for other programs.
@@ -104,6 +108,7 @@ class RunState(TypedDict, total=False):
     problems: list[str]
     post: dict
     failed: bool
+    change: dict | None  # what the person asked for in the draft
 
 
 class Agent:
@@ -141,13 +146,7 @@ class Agent:
         """Save a run without working on it."""
         if not idea.strip():
             raise ReplyError("The idea is empty")
-        if len(links) + len(own_links) > MAX_SOURCES:
-            raise ReplyError(f"At most {MAX_SOURCES} links can be read")
-        for link in [*links, *own_links]:
-            try:
-                check_address(link)
-            except SourceBlocked as e:
-                raise ReplyError(f"{link}: {e.reason}") from e
+        _check_links([*links, *own_links], MAX_SOURCES)
         if len(idea) > MAX_IDEA:
             raise ReplyError(f"The idea is too long. At most {MAX_IDEA} characters can be used")
         own_links = list(dict.fromkeys(own_links))
@@ -243,7 +242,15 @@ class Agent:
             self.store.delete_run(run_id)
 
     def _check_reply(self, run_id: str, waiting: Waiting, reply: dict[str, Any]) -> None:
-        if waiting.kind == "answers":
+        if waiting.kind == "answers" and "links" in reply:
+            links = reply["links"]
+            if not isinstance(links, list) or not all(isinstance(x, str) for x in links):
+                raise ReplyError("Give the address of a page")
+            state = self._graph.get_state(_config(run_id)).values
+            _check_links(links, MAX_SOURCES - len(state.get("kept", [])))
+            if not links:
+                raise ReplyError("Give the address of a page")
+        elif waiting.kind == "answers":
             answers = reply.get("answers")
             if not isinstance(answers, list) or not all(isinstance(a, str) for a in answers):
                 raise ReplyError("The run is waiting for your answers")
@@ -259,14 +266,13 @@ class Agent:
         graph = StateGraph(RunState)
         for name in (
             "open_pages", "take_notes", "decide", "search_web", "ask", "wait_for_answers",
-            "write", "list_claims", "check_next", "review",
+            "write", "list_claims", "check_next", "review", "change_draft",
         ):  # fmt: skip
             graph.add_node(name, getattr(self, f"_{name}"))
         graph.add_edge(START, "open_pages")
         graph.add_edge("open_pages", "take_notes")
         graph.add_conditional_edges(
-            "take_notes", lambda s: "take_notes" if s["to_read"] else "decide",
-            ["take_notes", "decide"],
+            "take_notes", _after_notes, ["take_notes", "decide", "wait_for_answers"]
         )  # fmt: skip
         graph.add_conditional_edges(
             "decide", _after_decision, ["search_web", "open_pages", "decide", "ask"]
@@ -274,7 +280,7 @@ class Agent:
         graph.add_edge("search_web", "decide")
         graph.add_edge("ask", "wait_for_answers")
         graph.add_conditional_edges(
-            "wait_for_answers", lambda s: END if s.get("failed") else "write", ["write", END]
+            "wait_for_answers", _after_answers, ["write", "open_pages", END]
         )
         graph.add_edge("write", "list_claims")
         graph.add_edge("list_claims", "check_next")
@@ -282,7 +288,11 @@ class Agent:
             "check_next", lambda s: "check_next" if _unchecked(s) is not None else "review",
             ["check_next", "review"],
         )  # fmt: skip
-        graph.add_edge("review", "list_claims")
+        graph.add_conditional_edges(
+            "review", lambda s: "change_draft" if s.get("change") else "list_claims",
+            ["change_draft", "list_claims"],
+        )  # fmt: skip
+        graph.add_edge("change_draft", "list_claims")
         return graph.compile(checkpointer=self._saver)
 
     @contextmanager
@@ -455,14 +465,19 @@ class Agent:
         with self._step(state, "Write questions", "AI model", why) as step:
             notes, sources = self._noted(state)
             step.output = write_questions(state["idea"], notes, sources, self.model)
-        self._to(state, "waiting for answers")
         return {"questions": step.output}
 
     def _wait_for_answers(self, state: RunState) -> RunState:
         data = {"questions": state["questions"], "sources": _links(state.get("kept", []))}
-        given = interrupt({"kind": "answers", "data": data})["answers"]
+        self._to(state, "waiting for answers")
+        reply = interrupt({"kind": "answers", "data": data})
+        if links := reply.get("links"):
+            self.store.add_links(state["run_id"], links)
+            return {"to_open": [_page(u) for u in dict.fromkeys(links)]}
+        given = reply["answers"]
         with self._step(state, "Your answers", "waiting for you", "", state["questions"]) as step:
             step.output = given
+        self.store.keep_answers(state["run_id"], [])  # they are in the run now
         answers = [a.strip() for a in given if a.strip()]
         if not answers and not state.get("notes"):
             self._to(
@@ -557,11 +572,40 @@ class Agent:
         reply = interrupt({"kind": "review", "data": self._shown(state, post)})
         with self._step(state, "Your decision", "waiting for you", "", reply):
             new = self._apply(state, reply)
+        if reply["do"] == "change":
+            return {"change": reply}
         if new.approved and not post.approved:
             self.store.approve(state["run_id"], final_text(new, self._cited(state, new)))
         elif post.approved and not new.approved:
             self.store.cancel_approval(state["run_id"])
         return {"post": new.model_dump(mode="json")}
+
+    def _change_draft(self, state: RunState) -> RunState:
+        post, change = Post(**state["post"]), state["change"] or {}
+        number = change.get("claim", 0)
+        sentence = post.claims[number - 1].text if number else ""
+        notes, sources = self._noted(state)
+        said = [*state["answers"], *post.typed]
+        why = "You asked for it"
+        with self._step(state, "Change the draft", "AI model", why, change["ask"]) as step:
+            try:
+                text, problems = change_text(
+                    post.text, change["ask"], sentence, said, notes, sources, self.profile,
+                    self.model,
+                )  # fmt: skip
+            except ModelUnavailable:
+                raise
+            except ModelError as e:
+                problem = f"The change could not be made: {e}"
+                step.output = {"problem": problem}
+                return {"change": None, "problems": [problem]}
+            step.output = {"text": text, "problems": problems}
+        if text == post.text:
+            return {"change": None, "problems": ["The model changed nothing. Say it differently"]}
+        new = changed_by_model(post, change["ask"], text)
+        if post.approved:
+            self.store.cancel_approval(state["run_id"])
+        return {"change": None, "problems": problems, "post": new.model_dump(mode="json")}
 
     # Helpers
 
@@ -600,6 +644,29 @@ class Agent:
     def _noted(self, state: RunState) -> tuple[list[Note], list[Source]]:
         notes = [Note(**n) for n in state.get("notes", [])]
         return notes, self._sources(state, state.get("kept", []))
+
+
+def _check_links(links: Sequence[str], room: int) -> None:
+    if len(links) > room:
+        raise ReplyError(f"At most {MAX_SOURCES} sources can be used for a post")
+    for link in links:
+        try:
+            check_address(link)
+        except SourceBlocked as e:
+            raise ReplyError(f"{link}: {e.reason}") from e
+
+
+def _after_notes(state: RunState) -> str:
+    if state["to_read"]:
+        return "take_notes"
+    # With questions there already, the person added a source
+    return "wait_for_answers" if state.get("questions") else "decide"
+
+
+def _after_answers(state: RunState) -> str:
+    if state.get("to_open"):
+        return "open_pages"
+    return END if state.get("failed") else "write"
 
 
 def _after_decision(state: RunState) -> str:

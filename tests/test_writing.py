@@ -6,7 +6,15 @@ from social_agent.passages import Quote
 from social_agent.profile import Profile
 from social_agent.research import Note
 from social_agent.sources import Source
-from social_agent.writing import PLAIN_QUESTIONS, Draft, Questions, write_draft, write_questions
+from social_agent.writing import (
+    PLAIN_QUESTIONS,
+    Changed,
+    Draft,
+    Questions,
+    change_text,
+    write_draft,
+    write_questions,
+)
 
 NOTES = [
     Note(

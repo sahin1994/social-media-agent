@@ -7,7 +7,7 @@ import pytest
 from social_agent.check import Finding, Findings
 from social_agent.claims import Kinds, Labeled
 from social_agent.graph import Agent, Stopped
-from social_agent.model import ModelUnavailable
+from social_agent.model import ModelError, ModelUnavailable
 from social_agent.own_words import Compared
 from social_agent.profile import Profile
 from social_agent.research import Action, Picked, SectionNotes
@@ -15,7 +15,7 @@ from social_agent.review import ReplyError
 from social_agent.search import Result, Search, SearchBlocked
 from social_agent.store import Store
 from social_agent.web import open_client
-from social_agent.writing import Draft, Questions
+from social_agent.writing import Changed, Draft, Questions
 
 STUDY = "https://example.com/study"
 FACT = "In a study, 62% of failed runs repeated a fix."
@@ -459,7 +459,9 @@ def test_an_added_source_that_is_blocked_is_told(build):
     assert "refused" in agent.look(run)["blocked"][0]
 
 
-CHANGED = "Fixes come back.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
+CHANGED = (
+    "Fixes come back.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
+)
 
 
 def test_a_change_is_written_and_only_new_sentences_are_checked(build):

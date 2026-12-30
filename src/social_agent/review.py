@@ -11,6 +11,7 @@ from social_agent.claims import Claim, split_draft, with_context
 from social_agent.profile import find_names
 
 GUESS = "My guess: "
+MAX_ASK = 500  # characters
 
 
 class ReplyError(Exception):
@@ -95,6 +96,14 @@ def apply(
             return post.model_copy(update={"claims": claims})
         case {"do": "open_with", "number": int(number)}:
             return _open_with(post, number)
+        case {"do": "change", "ask": str(ask)}:
+            # The model writes it later. Here it is only checked that this can be done
+            if not 0 < len(ask.strip()) <= MAX_ASK:
+                raise ReplyError(f"Say what to change in at most {MAX_ASK} characters")
+            number = reply.get("claim", 0)
+            if not isinstance(number, int) or not 0 <= number <= len(post.claims):
+                raise ReplyError(f"There is no sentence {number}")
+            return post
         case {"do": "undo"}:
             if not post.before:
                 raise ReplyError("There is nothing to undo")
@@ -117,6 +126,11 @@ def apply(
                 raise ReplyError(". ".join(reasons))
             return post.model_copy(update={"approved": True})
     raise ReplyError(f"This cannot be done: {reply}")
+
+
+def changed_by_model(post: Post, ask: str, text: str) -> Post:
+    """What the person asked for are their words. What the model wrote is not."""
+    return _changed(post, text, typed=[*post.typed, ask.strip()])
 
 
 def _typed(old: str, new: str) -> list[str]:

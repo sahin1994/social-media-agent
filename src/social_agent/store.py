@@ -137,6 +137,10 @@ class Store:
     def runs(self) -> list[Run]:
         return [_run(row) for row in self._do("SELECT * FROM runs ORDER BY id DESC")]
 
+    def add_links(self, id: str, links: Iterable[str]) -> None:
+        known = self.run(id).links
+        self._do("UPDATE runs SET links = ? WHERE id = ?", json.dumps([*known, *links]), id)
+
     def set_state(self, id: str, state: State, note: str = "") -> None:
         self._do("UPDATE runs SET state = ?, note = ? WHERE id = ?", state, note, id)
 
