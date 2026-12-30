@@ -22,7 +22,7 @@ def judge(groups: Iterable[dict], model: Model) -> Iterator[tuple[str, bool, Cla
         words = words_of(group["said"][0], group["said"][1:])
         for text, really_said in group["sentences"]:
             claim = Claim(text=text, kind="own")
-            yield text, really_said, check(claim, words, [], [], [], model, lambda _: [])
+            yield text, really_said, check(claim, words, [], [], [], model, lambda _: ([], []))
 
 
 def main() -> None:

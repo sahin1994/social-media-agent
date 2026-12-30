@@ -1,7 +1,7 @@
 """List what a draft claims, and check every claim against the sources or the person's words."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel
@@ -12,11 +12,11 @@ from social_agent.numbers import find_numbers
 from social_agent.own_words import check_own_words
 from social_agent.passages import NO_TAGS, SENTENCE_END, Quote, find_passages, split_source
 from social_agent.sources import Page, Source
-from social_agent.web import SourceBlocked
 from social_agent.writing import speaks_of_self
 
 Kind = Literal["fact", "own", "other"]
-FindMore = Callable[[str], list[Source]]
+# Gives new sources, and what went wrong while looking for them
+FindMore = Callable[[str], tuple[list[Source], list[str]]]
 
 _NAME = re.compile(r"(?<=[\w,;)] )(?!(?:I|AI|LLMs?|LinkedIn)\b)[A-Z][\w-]*")
 _COMPARISON = re.compile(
@@ -102,10 +102,23 @@ def split_draft(text: str) -> list[str]:
     return pieces
 
 
-def list_claims(text: str, said: Sequence[str], model: Model) -> list[Claim]:
+def with_context(pieces: Sequence[str]) -> list[tuple[str, str]]:
+    """Each piece with the text it leans on."""
+    found: list[tuple[str, str]] = []
+    for piece in pieces:
+        leans = found and _LEANS.search(piece)
+        found.append((" ".join(found[-1]).strip() if leans else "", piece))
+    return found
+
+
+def list_claims(
+    text: str, said: Sequence[str], model: Model, known: Iterable[Claim] = ()
+) -> list[Claim]:
+    """`known` claims are kept as they are, if their sentence and its context did not change."""
     pieces = split_draft(text)
-    if not pieces:
-        return []
+    keys, before = with_context(pieces), {c.key: c for c in known}
+    if all(key in before for key in keys):
+        return [before[key] for key in keys]
     numbered = "\n".join(f"[{i}] {p}" for i, p in enumerate(pieces, 1))
     prompt = _SORT.format(
         said="\n".join(f"- {s}" for s in said) or "- nothing", sentences=numbered
@@ -113,12 +126,11 @@ def list_claims(text: str, said: Sequence[str], model: Model) -> list[Claim]:
     kinds = {s.number: s.kind for s in model.ask(prompt, Kinds).sentences}
 
     claims: list[Claim] = []
-    for i, piece in enumerate(pieces):
-        last = claims[-1] if claims else None
-        before = f"{last.before} {last.text}".strip() if last and _LEANS.search(piece) else ""
+    for i, (context, piece) in enumerate(keys):
         nearby = " ".join(pieces[max(0, i - 1) : i + 1])
         kind = _sure_kind(piece, kinds.get(i + 1, "other"), speaks_of_self(nearby))
-        claims.append(Claim(text=piece, before=before, kind=kind))
+        claim = Claim(text=piece, before=context, kind=kind)
+        claims.append(before.get(claim.key, claim))
     return claims
 
 
@@ -187,17 +199,14 @@ def _fact(
     if found := _clear(checks):
         return found
 
-    problems = list(blocked)
-    try:
-        if new := find_more(text):
-            checks.append(ask(new))
-    except SourceBlocked as e:
-        problems.append(e.reason)
+    new, problems = find_more(text)
+    if new:
+        checks.append(ask(new))
     if found := _clear(checks):
         return found
     unsure = [c.reason for c in checks if c.verdict == Verdict.COULDNT_CHECK]
-    if unsure or problems or not checks:
-        reason = "; ".join(dict.fromkeys([*unsure, *problems])) or "There was no source"
+    if unsure or problems or blocked or not checks:
+        reason = "; ".join(dict.fromkeys([*unsure, *problems, *blocked])) or "There was no source"
         return Check(claim=text, verdict=Verdict.COULDNT_CHECK, reason=reason)
     return checks[-1]
 

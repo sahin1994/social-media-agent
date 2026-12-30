@@ -1,0 +1,153 @@
+"""What a person can do with a finished draft: edit it, settle its claims, approve it."""
+
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel
+
+from social_agent.check import Verdict
+from social_agent.claims import Claim, split_draft, with_context
+from social_agent.profile import find_names
+
+GUESS = "My guess: "
+
+
+class ReplyError(Exception):
+    """This reply cannot be used. Nothing was changed."""
+
+
+class Post(BaseModel):
+    """A draft in review."""
+
+    text: str
+    openings: list[str] = []
+    opening: str = ""  # the one the text starts with
+    claims: list[Claim] = []
+    typed: list[str] = []  # sentences the person wrote into the draft
+    allowed: list[str] = []  # private names the person allowed for this post
+    approved: bool = False
+
+
+def why_not(post: Post, never_mention: Sequence[str]) -> list[str]:
+    """What still stands in the way of approval."""
+    still_open = [i for i, c in enumerate(post.claims, 1) if c.open]
+    names = names_left(post, never_mention)
+    reasons = []
+    if not post.text.strip():
+        reasons.append("The post is empty")
+    if still_open:
+        reasons.append(f"These claims are open: {', '.join(map(str, still_open))}")
+    if names:
+        reasons.append(f"These private names are in the text: {', '.join(names)}")
+    return reasons
+
+
+def names_left(post: Post, never_mention: Sequence[str]) -> list[str]:
+    return [n for n in find_names(post.text, never_mention) if n not in post.allowed]
+
+
+def apply(
+    post: Post, reply: dict[str, Any], never_mention: Sequence[str], titles: dict[str, str]
+) -> Post:
+    """The post after the reply. Every change of the text cancels an approval."""
+    match reply:
+        case {"do": "edit", "text": str(text)}:
+            if not text.strip():
+                raise ReplyError("The post would be empty")
+            new = set(split_draft(text)) - set(split_draft(post.text))
+            typed = [*post.typed, *(p for p in split_draft(text) if p in new)]
+            return _changed(post, text.strip(), typed=typed)
+        case {"do": "open_with", "number": int(number)}:
+            return _open_with(post, number)
+        case {"do": "settle", "claim": int(number), "how": str(how)}:
+            if not 1 <= number <= len(post.claims):
+                raise ReplyError(f"There is no claim {number}")
+            return _settle(post, number - 1, how, str(reply.get("note", "")).strip(), titles)
+        case {"do": "allow_name", "name": str(name)}:
+            if name not in names_left(post, never_mention):
+                raise ReplyError(f"{name} is not one of the names found")
+            return post.model_copy(update={"allowed": [*post.allowed, name]})
+        case {"do": "approve"}:
+            if reasons := why_not(post, never_mention):
+                raise ReplyError(". ".join(reasons))
+            return post.model_copy(update={"approved": True})
+    raise ReplyError(f"This cannot be done: {reply}")
+
+
+def _open_with(post: Post, number: int) -> Post:
+    if not 1 <= number <= len(post.openings):
+        raise ReplyError(f"There is no opening {number}")
+    if not post.opening or not post.text.startswith(post.opening):
+        raise ReplyError("The first line was changed by hand, so edit it there")
+    opening = post.openings[number - 1]
+    return _changed(post, opening + post.text[len(post.opening) :], opening=opening)
+
+
+def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str]) -> Post:
+    claim = post.claims[index]
+    if not claim.open:
+        raise ReplyError("This claim needs nothing")
+    if how == "checked":
+        if claim.kind == "fact" and not note:
+            raise ReplyError("Give a reason or a link for a fact you checked yourself")
+        note = note or "The person says so"
+        claims = list(post.claims)
+        claims[index] = claim.model_copy(update={"settled": "checked", "note": note})
+        return post.model_copy(update={"claims": claims})
+    if how == "remove":
+        text = _replace(post.text, index, "")
+        if not text:
+            raise ReplyError("The post would be empty")
+        return _changed(post, text)
+    if how == "guess":
+        done = {"kind": "own", "result": Verdict.YOUR_WORDS, "reason": "Marked as your guess"}
+        return _reworded(post, index, GUESS + claim.text, {**done, "quotes": [], "settled": how})
+    if how == "source":
+        if not claim.quotes:
+            raise ReplyError("No source says anything about this claim")
+        quote = claim.quotes[0]
+        by_person = quote.source_id == "you"
+        title = titles.get(quote.source_id, "the source")
+        # The full stop comes last, so that the next sentence is still seen as a new one
+        cited = f'According to "{title}": "{quote.text.rstrip(".")}".'
+        words = quote.text if by_person else cited
+        done = {
+            "result": Verdict.YOUR_WORDS if by_person else Verdict.SUPPORTED,
+            "reason": "These are your words" if by_person else "These are the source's own words",
+        }
+        return _reworded(post, index, words, {**done, "quotes": [quote], "settled": how})
+    raise ReplyError(f"A claim cannot be settled with: {how}")
+
+
+def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
+    """Put other words in the place of a claim, and keep the result that comes with them."""
+    changed = _changed(post, _replace(post.text, index, words))
+    keys = with_context(split_draft(changed.text))
+    new = range(index, index + len(split_draft(words)))
+    kind = done.get("kind", post.claims[index].kind)
+    settled = [
+        Claim(text=text, before=before, **{**done, "kind": kind})
+        for before, text in (keys[i] for i in new)
+    ]
+    return changed.model_copy(update={"claims": [*post.claims, *settled]})
+
+
+def _changed(post: Post, text: str, **more: Any) -> Post:
+    return post.model_copy(update={"text": text, "approved": False, **more})
+
+
+def _replace(text: str, index: int, new: str) -> str:
+    """Replace one sentence. The same words may stand in the text twice, so it is counted."""
+    start = end = 0
+    for piece in split_draft(text)[: index + 1]:
+        start = text.index(piece, end)
+        end = start + len(piece)
+    before, after = text[:start], text[end:]
+    if not new:  # leave no double space or empty line behind
+        if not before or before.endswith("\n"):
+            after = after.lstrip(" ") if after.strip(" ")[:1] != "\n" else after.lstrip()
+        elif after[:1] in ("", "\n"):
+            before = before.rstrip(" ")
+        else:
+            after = after.lstrip(" ")
+    return (before + new + after).strip()

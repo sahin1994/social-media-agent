@@ -5,7 +5,6 @@ from social_agent.check import Finding, Findings, Verdict, check_claim
 from social_agent.claims import Claim, Kinds, Labeled, check, list_claims, split_draft, words_of
 from social_agent.model import ModelUnavailable
 from social_agent.own_words import Compared, check_own_words
-from social_agent.web import SourceBlocked
 
 DRAFT = """Agents repeat fixes.
 
@@ -131,9 +130,7 @@ def run(claim, judge, sources=(), words=None, own=(), blocked=(), more=None):
 
     def find_more(text):
         asked.append(text)
-        if isinstance(more, Exception):
-            raise more
-        return more or []
+        return more or ([], [])
 
     done = check(claim, words, list(sources), list(own), list(blocked), judge, find_more)
     return done, asked
@@ -194,20 +191,21 @@ def test_the_best_source_is_asked_alone_first():
 
 def test_a_claim_without_a_match_gets_one_new_search():
     new = source("Runs repeated a fix, we found.", id="new")
-    done, asked = run(fact(), Judge(new="same"), [A], more=[new])
+    done, asked = run(fact(), Judge(new="same"), [A], more=([new], []))
     assert (done.result, asked) == (Verdict.SUPPORTED, ["Runs repeated a fix."])
 
 
 def test_still_nothing_is_not_found():
-    done, asked = run(fact(), Judge(), [A], more=[B])
+    done, asked = run(fact(), Judge(), [A], more=([B], []))
     assert (done.result, len(asked)) == (Verdict.NOT_FOUND, 1)
 
 
 @pytest.mark.parametrize(
     ("blocked", "more"),
     [
-        (["a.com: The site refused (403)"], []),
-        ([], SourceBlocked("The limit of 10 searches was reached")),
+        (["a.com: The site refused (403)"], None),
+        ([], ([], ["The limit of 10 searches was reached"])),
+        ([], ([B], ["b.com: The site refused (403)"])),
     ],
 )
 def test_not_found_is_never_said_when_something_was_blocked(blocked, more):
@@ -217,7 +215,7 @@ def test_not_found_is_never_said_when_something_was_blocked(blocked, more):
 
 
 def test_without_any_source_it_could_not_be_checked():
-    done, _ = run(fact(), Judge(), [], more=SourceBlocked("Google refused"))
+    done, _ = run(fact(), Judge(), [], more=([], ["Google refused"]))
     assert done.result == Verdict.COULDNT_CHECK
 
 
@@ -303,3 +301,14 @@ def test_an_idea_told_in_the_first_person_is_an_experience():
     words = words_of("I got slower with tools.", [])
     done = check_own_words("I am slower with tools.", words, Compares([1]))
     assert done.verdict == Verdict.YOUR_WORDS
+
+
+def test_known_claims_are_kept_and_the_model_is_only_asked_about_something_new():
+    first = list_claims("Runs fail. It hurts.", [], Labeler("fact", "own"))
+    done = [c.model_copy(update={"result": Verdict.SUPPORTED}) for c in first]
+    model = Labeler("fact", "fact", "fact")
+    assert list_claims("Runs fail. It hurts.", [], model, done) == done
+    assert model.prompts == []
+    changed = list_claims("Runs often fail. It hurts. Runs fail.", [], model, done)
+    # "It hurts" now follows another sentence, so it is checked again
+    assert [c.result for c in changed] == [None, None, Verdict.SUPPORTED]
