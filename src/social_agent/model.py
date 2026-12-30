@@ -54,6 +54,16 @@ class OllamaModel:
             trust_env=False,  # a proxy would see every question
         )
 
+    def problem(self) -> str:
+        """What stands in the way of using the model. Empty if it is ready."""
+        try:
+            reply = self._client.get(self._url.replace("/api/chat", "/api/tags"), timeout=3)
+            names = {m["name"] for m in reply.json()["models"]}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return "Ollama is not running"
+        wanted = self.name if ":" in self.name else f"{self.name}:latest"
+        return "" if wanted in names else "The model is not installed"
+
     def ask[T: BaseModel](self, prompt: str, answer: type[T]) -> T:
         schema = answer.model_json_schema()
         # Some models ignore "format" when thinking is off, so the form is also asked for in words

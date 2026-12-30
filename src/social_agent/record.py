@@ -53,3 +53,21 @@ class Recorder:
         if self._open is None:
             raise RuntimeError("A model was asked outside a recorded step")
         self._open.calls.append(call)
+
+
+def about(step: SavedStep, length: int = 0) -> str:
+    """One line about what came out."""
+    output = step.output if isinstance(step.output, dict) else {}
+    match step.name:
+        case "Decide what to do":
+            text = f"{output.get('tool', '')} {output.get('query', '')} {output.get('problem', '')}"
+        case "Search the web":
+            text = output.get("blocked") or f"{len(output.get('results', []))} results"
+        case "Take notes":
+            text = f"{len(output.get('notes', []))} notes from {step.input}"
+        case "Check a claim":
+            text = f"{output.get('result', '')}: {step.input}"
+        case _:
+            text = ""
+    text = " ".join(str(text).split())
+    return text if not length or len(text) <= length else f"{text[: length - 1]}…"

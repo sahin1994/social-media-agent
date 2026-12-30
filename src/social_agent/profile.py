@@ -1,5 +1,6 @@
 """What the person told the agent about themselves, and the names that must stay private."""
 
+import json
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -44,6 +45,16 @@ def load_profile(path: Path) -> Profile:
         return Profile.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ValidationError) as e:
         raise ProfileError(f"{path} could not be read: {e}") from e
+
+
+def save_profile(path: Path, profile: Profile) -> None:
+    """All or nothing: a half written list would no longer protect the names."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    new = path.with_name(f"{path.name}.new")
+    new.unlink(missing_ok=True)
+    new.touch(mode=0o600)
+    new.write_text(json.dumps(profile.model_dump(), indent=2, ensure_ascii=False) + "\n", "utf-8")
+    new.replace(path)
 
 
 def find_names(text: str, names: Iterable[str]) -> list[str]:

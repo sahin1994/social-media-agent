@@ -39,6 +39,11 @@ class Busy(Exception):
     """Another window or program is working on this run."""
 
 
+class NoRun(KeyError):
+    def __str__(self) -> str:
+        return f"There is no post {self.args[0]}"
+
+
 class Run(BaseModel):
     id: str
     created: float
@@ -131,7 +136,7 @@ class Store:
     def run(self, id: str) -> Run:
         rows = self._do("SELECT * FROM runs WHERE id = ?", id)
         if not rows:
-            raise KeyError(id)
+            raise NoRun(id)
         return _run(rows[0])
 
     def runs(self) -> list[Run]:
@@ -197,6 +202,14 @@ class Store:
     def steps(self, run_id: str) -> list[SavedStep]:
         rows = self._do("SELECT * FROM steps WHERE run_id = ? ORDER BY number", run_id)
         return [_step(row) for row in rows]
+
+    def last_change(self, run_id: str) -> str:
+        """Another text whenever a step began or ended, or the state changed."""
+        [row] = self._do(
+            "SELECT (SELECT state || note FROM runs WHERE id = ?1) || ' ' || COUNT(*) || ' ' "
+            "|| COUNT(ended) AS seen FROM steps WHERE run_id = ?1", run_id,
+        )  # fmt: skip
+        return row["seen"] or ""
 
     # Sources
 

@@ -10,3 +10,4 @@ dist/
 # Private notes and downloaded sources
 /notes/
 /data/
+src/social_agent/ui_dist/

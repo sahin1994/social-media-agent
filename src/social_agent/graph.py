@@ -59,6 +59,7 @@ MAX_PAGES = 12
 MAX_TURNS = 10
 MAX_IDEA = 2000  # characters
 MAX_ANSWER = 3000
+_NOT_WAITING = "The run is not waiting for you. Continue it first"
 
 
 class Stopped(Exception):
@@ -165,10 +166,10 @@ class Agent:
         if waiting:
             if reply is None:
                 return waiting
-            self._check_reply(run_id, waiting, reply)  # nothing is saved if it cannot be used
+            self.check_reply(run_id, reply)  # nothing is saved if it cannot be used
             given: Any = Command(resume=reply)
         elif reply is not None:
-            raise ReplyError("The run is not waiting for you. Continue it first")
+            raise ReplyError(_NOT_WAITING)
         elif self._graph.get_state(_config(run_id)).values:
             given = None  # from the last finished step
         else:
@@ -205,19 +206,24 @@ class Agent:
         found = self._graph.get_state(_config(run_id)).interrupts
         return Waiting(**found[0].value) if found else None
 
+    def doing(self, run_id: str) -> Literal["running", "waiting", "stopped", "done"]:
+        run = self.store.run(run_id)
+        if self.store.is_held(run.id):
+            return "running"
+        if self.waiting(run.id):
+            return "waiting"
+        return "done" if run.state == "failed" else "stopped"
+
     def look(self, run_id: str) -> dict[str, Any]:
         """Everything the screens show about a run, also while the agent works on it."""
+        doing = self.doing(run_id)  # asked first: a run that ends meanwhile is still "running"
         run = self.store.run(run_id)
-        held = self.store.is_held(run.id)  # asked first, so a run that just ended is not "stopped"
         found = self._graph.get_state(_config(run.id))
         state, waiting = found.values, found.interrupts
-        doing = "running" if held else "waiting" if waiting else "stopped"
-        if run.state == "failed" and not held:
-            doing = "done"
         return {
             "run": run.model_dump(),
             "doing": doing,
-            "wants": waiting[0].value["kind"] if waiting and not held else "",
+            "wants": waiting[0].value["kind"] if waiting and doing == "waiting" else "",
             "questions": state.get("questions", []),
             "answers": state.get("answers", []),
             "kept_answers": self.store.kept_answers(run.id),
@@ -241,7 +247,12 @@ class Agent:
             self._saver.delete_thread(run_id)
             self.store.delete_run(run_id)
 
-    def _check_reply(self, run_id: str, waiting: Waiting, reply: dict[str, Any]) -> None:
+    def check_reply(self, run_id: str, reply: dict[str, Any]) -> None:
+        """An error says why this reply cannot be used now."""
+        run_id = self.store.run(run_id).id
+        waiting = self.waiting(run_id)
+        if not waiting:
+            raise ReplyError(_NOT_WAITING)
         if waiting.kind == "answers" and "links" in reply:
             links = reply["links"]
             if not isinstance(links, list) or not all(isinstance(x, str) for x in links):

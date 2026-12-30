@@ -4,25 +4,27 @@ import argparse
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Timer
 from typing import Any
 
 from social_agent import searxng
+from social_agent.build import Kit, home
 from social_agent.graph import Agent, Stopped, Waiting
-from social_agent.model import OllamaModel
-from social_agent.profile import Profile, ProfileError, load_profile
+from social_agent.profile import Profile, ProfileError, load_profile, save_profile
+from social_agent.record import about
 from social_agent.review import ReplyError
-from social_agent.search import Search, SearxngEngine, TavilyEngine
-from social_agent.store import SavedStep, Store
-from social_agent.web import open_client
+from social_agent.store import Busy, SavedStep, Store
 from social_agent.writing import MAX_CHARS
 
-MODEL = "ornith:9b"  # the smallest model that passed the claim test
+PORT = 8040
 HELP = """\
   s 3 source           use the source's own words for claim 3
   s 3 guess            mark it as your guess, so readers can tell
@@ -39,30 +41,15 @@ HELP = """\
   q                    leave. Everything is saved"""
 
 
-def home() -> Path:
-    return Path(os.environ.get("SOCIAL_AGENT_HOME") or Path.home() / ".social-media-agent")
-
-
 def build_agent(folder: Path) -> Agent:
-    store, profile = Store(folder / "agent.db"), load_profile(folder / "profile.json")
-    engines: list[Any] = [SearxngEngine("Google", "google cse"), SearxngEngine("Yahoo", "yahoo")]
-    if key := os.environ.get("TAVILY_API_KEY"):
-        engines.append(TavilyEngine(key))
-    return Agent(
-        store,
-        OllamaModel(os.environ.get("SOCIAL_AGENT_MODEL") or MODEL),
-        Search(store, engines, profile.never_mention),
-        open_client(),
-        profile,
-        on_step=show_progress,
-    )
+    return Kit(folder).agent(show_progress)
 
 
 def main(words: Sequence[str] | None = None) -> int:
     chosen = _options().parse_args(words)
     try:
         chosen.run(chosen)
-    except (ReplyError, ProfileError, searxng.SearxngError) as e:
+    except (ReplyError, ProfileError, Busy, searxng.SearxngError) as e:
         print(e, file=sys.stderr)
         return 1
     except KeyError as e:
@@ -97,6 +84,9 @@ def _options() -> argparse.ArgumentParser:
     command("delete", _delete, "delete a post and all its records").add_argument("id")
     search = command("search", _search, "start or stop the search service (needs Docker)")
     search.add_argument("what", choices=["start", "stop"])
+    app = command("app", _app, "open the app in the browser")
+    app.add_argument("--port", type=int, default=PORT)
+    app.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     command("profile", _profile, "where your rules, posts and private names are kept")
     return options
 
@@ -184,11 +174,30 @@ def _search(chosen: argparse.Namespace) -> None:
     print("The search service is running.")
 
 
+def _app(chosen: argparse.Namespace) -> None:
+    import uvicorn  # only needed here, and slow to load
+
+    from social_agent.app import create_app
+
+    address = f"http://127.0.0.1:{chosen.port}"
+    with socket.socket() as door:
+        door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            door.bind(("127.0.0.1", chosen.port))
+        except OSError as e:
+            raise ReplyError(f"{address} is already in use. Choose another --port") from e
+        app = create_app(Kit(home()), chosen.port)
+        print(f"The app runs at {address}. Press Ctrl+C to stop it.", flush=True)
+        if not chosen.no_browser:
+            Timer(1, webbrowser.open, [address]).start()
+        settings = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=2)
+        uvicorn.Server(settings).run(sockets=[door])
+
+
 def _profile(_: argparse.Namespace) -> None:
     file = home() / "profile.json"
     if not file.exists():
-        file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        file.write_text(json.dumps(Profile().model_dump(), indent=2) + "\n", encoding="utf-8")
+        save_profile(file, Profile())
     profile = load_profile(file)
     print(f"{file}")
     print(
@@ -306,28 +315,11 @@ def _say_saved(run_id: str, why: BaseException | None = None) -> None:
 
 def show_progress(step: SavedStep) -> None:
     seconds = f"{step.ended - step.started:.1f} s" if step.ended else "not finished"
-    print(f"{step.number:>4}  {step.name:<18} {_about(step):<60} {seconds:>12}", flush=True)
+    print(f"{step.number:>4}  {step.name:<18} {about(step, 60):<60} {seconds:>12}", flush=True)
     if step.error:
         print(f"      failed: {step.error}")
     for sent in step.sent:
         print(f"      sent to {sent['site']}: {sent['words']}")
-
-
-def _about(step: SavedStep) -> str:
-    output = step.output if isinstance(step.output, dict) else {}
-    match step.name:
-        case "Decide what to do":
-            text = f"{output.get('tool', '')} {output.get('query', '')} {output.get('problem', '')}"
-        case "Search the web":
-            text = output.get("blocked") or f"{len(output.get('results', []))} results"
-        case "Take notes":
-            text = f"{len(output.get('notes', []))} notes from {step.input}"
-        case "Check a claim":
-            text = f"{output.get('result', '')}: {step.input}"
-        case _:
-            text = ""
-    text = " ".join(str(text).split())
-    return text if len(text) <= 60 else f"{text[:59]}…"
 
 
 def show_post(data: dict[str, Any]) -> None:

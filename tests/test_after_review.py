@@ -3,7 +3,7 @@
 import pytest
 from test_graph import ANSWERS, FACT, OPENINGS, PAGES, STUDY, Brain, Engine, build  # noqa: F401
 
-from social_agent import cli
+from social_agent import build as parts
 from social_agent.check import Verdict
 from social_agent.claims import split_draft
 from social_agent.model import ModelError, OllamaModel
@@ -293,7 +293,7 @@ def test_only_the_owner_can_read_what_is_kept(tmp_path):
 def test_verdicts_are_still_the_five_of_the_design():
     assert len(Verdict) == 5
     assert issubclass(SearchBlocked, Exception)
-    assert cli.MODEL
+    assert parts.MODEL
 
 
 # What the first run with real searches showed

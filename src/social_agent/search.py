@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Sequence
+from threading import Lock
 from typing import Protocol
 
 import httpx
@@ -55,7 +56,8 @@ class Search:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ):
-        self._store, self._engines, self._names = store, engines, private_names
+        self._store, self._engines, self.private_names = store, engines, private_names
+        self._one_at_a_time = Lock()  # or two runs would not see each other's searches
         self._clock, self._sleep = clock, sleep
         self._refused: dict[str, tuple[float, str]] = {}  # when, and with which words
 
@@ -68,9 +70,12 @@ class Search:
     ) -> Found:
         """`limit` is for all searches of this post. `sent` hears about every request."""
         query = " ".join(query.split())
-        if names := find_names(query, self._names):
+        if names := find_names(query, self.private_names):
             raise PrivateName(names)
-        query = query[:MAX_WORDS]
+        with self._one_at_a_time:
+            return self._run(run_id, query[:MAX_WORDS], limit, sent)
+
+    def _run(self, run_id: str, query: str, limit: int, sent: Callable[[str, str], None]) -> Found:
         now, key = self._clock(), query.lower()
         if saved := self._store.saved_search(key, now - KEEP_SECONDS):
             engine, results = saved
