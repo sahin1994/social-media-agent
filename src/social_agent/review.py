@@ -165,7 +165,7 @@ def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str])
         claims[index] = claim.model_copy(update={"settled": "checked", "note": note})
         return post.model_copy(update={"claims": claims})
     if how == "remove":
-        text = _replace(post.text, index, "")
+        text = replace_sentence(post.text, index, "")
         if not text:
             raise ReplyError("The post would be empty")
         return _changed(post, text)
@@ -200,7 +200,7 @@ def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
     words = words[:1].upper() + words[1:]
     if not words.endswith((".", "!", "?")):
         words += "."
-    changed = _changed(post, _replace(post.text, index, words))
+    changed = _changed(post, replace_sentence(post.text, index, words))
     old, pieces = split_draft(post.text), split_draft(changed.text)
     if pieces != [*old[:index], *split_draft(words), *old[index + 1 :]]:
         return changed  # the words ran into another sentence, so it is all checked again
@@ -219,7 +219,7 @@ def _changed(post: Post, text: str, **more: Any) -> Post:
     return post.model_copy(update={"text": text, "approved": False, "before": before, **more})
 
 
-def _replace(text: str, index: int, new: str) -> str:
+def replace_sentence(text: str, index: int, new: str) -> str:
     """Replace one sentence. The same words may stand in the text twice, so it is counted."""
     start = end = 0
     for piece in split_draft(text)[: index + 1]:

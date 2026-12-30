@@ -15,7 +15,7 @@ from social_agent.review import ReplyError
 from social_agent.search import Result, Search, SearchBlocked
 from social_agent.store import Store
 from social_agent.web import open_client
-from social_agent.writing import Changed, Draft, Questions
+from social_agent.writing import Changed, ChangedSentence, Draft, Questions
 
 STUDY = "https://example.com/study"
 FACT = "In a study, 62% of failed runs repeated a fix."
@@ -467,13 +467,23 @@ def test_a_change_is_written_and_only_new_sentences_are_checked(build):
     agent = build(brain)
     run, _ = agent.start("Agents", [STUDY])
     before = agent.go_on(run, ANSWERS).data
-    brain.changed = lambda prompt: Changed(text=CHANGED)
+    new = "In a study, 70% of failed runs repeated a fix."
+    brain.changedsentence = lambda prompt: ChangedSentence(text=new)
     data = agent.go_on(run, {"do": "change", "ask": "Make it shorter", "claim": 3}).data
-    assert data["text"] == CHANGED
+    assert data["text"] == before["text"].replace(FACT, new)
     assert data["claims"][1]["result"] == "Your words"
     assert data["claims"][2]["result"] == "Doesn't match"
     assert data["typed"] == ["Make it shorter"]
     assert agent.go_on(run, {"do": "undo"}).data["text"] == before["text"]
+
+
+def test_a_change_of_the_whole_post(build):
+    brain = Brain()
+    agent = build(brain)
+    run, _ = agent.start("Agents", [STUDY])
+    agent.go_on(run, ANSWERS)
+    brain.changed = lambda prompt: Changed(text=CHANGED)
+    assert agent.go_on(run, {"do": "change", "ask": "Shorter"}).data["text"] == CHANGED
 
 
 def test_a_change_the_model_cannot_make_leaves_the_text(build):

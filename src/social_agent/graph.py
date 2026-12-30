@@ -39,6 +39,7 @@ from social_agent.review import (
     changed_by_model,
     final_text,
     names_left,
+    replace_sentence,
     sources_text,
     why_not,
 )
@@ -611,6 +612,8 @@ class Agent:
                 step.output = {"problem": problem}
                 return {"change": None, "problems": [problem]}
             step.output = {"text": text, "problems": problems}
+        if sentence:
+            text = replace_sentence(post.text, number - 1, text)
         if text == post.text:
             return {"change": None, "problems": ["The model changed nothing. Say it differently"]}
         new = changed_by_model(post, change["ask"], text)

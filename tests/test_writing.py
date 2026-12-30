@@ -9,6 +9,7 @@ from social_agent.sources import Source
 from social_agent.writing import (
     PLAIN_QUESTIONS,
     Changed,
+    ChangedSentence,
     Draft,
     Questions,
     change_text,
@@ -178,14 +179,23 @@ def test_copied_sentences_and_a_site_taken_for_an_author_are_written_again(body,
 
 
 def test_a_change_is_asked_with_the_facts_and_the_chosen_sentence():
-    model = Scripted(Changed(text="**New** text \u2014 here."))
+    model = Scripted(ChangedSentence(text="**New** text \u2014 here."))
     text, problems = change_text(
         "Old text. More.", "Shorter", "Old text.", ["I saw it."], [], SOURCES, Profile(), model
     )
-    assert (text, problems) == ("New text, here.", [])
+    assert (text, problems) == ("New text, here.", [])  # the sentence alone, code puts it back
     [prompt] = model.prompts
     assert all(part in prompt for part in ("Old text. More.", "Shorter", "I saw it."))
-    assert "Only this sentence: Old text." in prompt
+    assert "The sentence: Old text." in prompt
+
+
+def test_a_change_of_one_sentence_cannot_touch_the_others():
+    more = ChangedSentence(text="New text. It stood here before.")
+    with pytest.raises(ModelError, match="more than this sentence"):
+        change_text(
+            "Old text. It stood here before.", "Shorter", "Old text.", [], [], SOURCES,
+            Profile(), Scripted(more),
+        )  # fmt: skip
 
 
 def test_an_empty_change_is_an_error():
