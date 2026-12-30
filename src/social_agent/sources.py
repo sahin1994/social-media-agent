@@ -3,6 +3,7 @@
 import logging
 import re
 import time
+from threading import Lock
 
 import httpx
 import pypdfium2
@@ -13,6 +14,7 @@ logging.getLogger("trafilatura").setLevel(logging.CRITICAL)  # we report failure
 
 MAX_BYTES = 20_000_000
 MAX_SECONDS = 20
+_pdf_lock = Lock()  # the PDF library crashes when two threads use it at once
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; page-reader)"}
 _ROBOT_CHECK = re.compile(
     r"verify(?:ing)? (?:that )?(?:your browser|you are (?:a )?human)|checking your browser"
@@ -103,12 +105,13 @@ def join_split_words(text: str) -> str:
 
 
 def _pdf_pages(content: bytes) -> list[Page]:
-    try:
-        pdf = pypdfium2.PdfDocument(content)
-    except pypdfium2.PdfiumError as e:
-        raise SourceBlocked("The PDF could not be opened") from e
-    with pdf:
-        texts = [join_split_words(p.get_textpage().get_text_bounded()) for p in pdf]
+    with _pdf_lock:
+        try:
+            with pypdfium2.PdfDocument(content) as pdf:
+                raw = [p.get_textpage().get_text_bounded() for p in pdf]
+        except pypdfium2.PdfiumError as e:
+            raise SourceBlocked("The PDF could not be opened") from e
+    texts = [join_split_words(t) for t in raw]
     if not any(t.strip() for t in texts):
         raise SourceBlocked("The PDF has no text, so it is probably a scan")
     return [Page(number=i, text=t) for i, t in enumerate(texts, 1)]

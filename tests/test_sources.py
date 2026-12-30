@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx
 import pytest
 from helpers import client, make_pdf
@@ -59,6 +61,16 @@ def test_an_article_about_bot_checks_is_not_blocked():
 @pytest.mark.parametrize("mark", ["\ufffe", "\x02"])
 def test_a_word_split_at_a_line_end_is_joined(mark):
     assert sources.join_split_words(f"the same re{mark}\r\npair") == "the same repair"
+
+
+def test_several_pdfs_can_be_read_at_the_same_time():
+    # The PDF library crashes the whole program when two threads use it at once
+    pdf = client(make_pdf(*(f"Page {i}" for i in range(40))), kind="application/pdf")
+    with ThreadPoolExecutor(8) as pool:
+        read = pool.map(
+            lambda i: read_source(str(i), "P", "https://example.com/p", pdf), range(100)
+        )
+        assert {len(s.pages) for s in read} == {40}
 
 
 def test_a_plain_text_file_is_read_as_it_is():
