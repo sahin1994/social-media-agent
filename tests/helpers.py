@@ -39,3 +39,21 @@ def source(*texts: str, id: str = "study", full_text: str = "", paged: bool = Tr
     return Source(
         id=id, title=id, url=f"https://example.com/{id}", pages=pages, full_text=full_text
     )
+
+
+class Scripted:
+    """A model that gives prepared answers, one after the other for each kind of answer."""
+
+    name = "scripted"
+
+    def __init__(self, *answers):
+        self.left, self.prompts = list(answers), []
+
+    def ask(self, prompt, answer):
+        self.prompts.append(prompt)
+        for i, reply in enumerate(self.left):
+            if isinstance(reply, Exception):
+                raise self.left.pop(i)
+            if isinstance(reply, answer):
+                return self.left.pop(i)
+        raise AssertionError(f"No answer of the kind {answer.__name__} is left")

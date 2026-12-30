@@ -13,10 +13,9 @@ from pydantic import BaseModel
 
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.numbers import Number, find_numbers, missing_numbers
-from social_agent.passages import Passage, find_passages, split_source
+from social_agent.passages import NO_TAGS, Passage, Quote, find_passages, split_source
 from social_agent.sources import Source
 
-_NO_TAGS = str.maketrans("<>", "  ")
 MAX_QUOTES = 3  # of one source, so that a number cannot come from just any sentence
 
 
@@ -25,12 +24,6 @@ class Verdict(StrEnum):
     DOESNT_MATCH = "Doesn't match"
     NOT_FOUND = "Not found"
     COULDNT_CHECK = "Couldn't check"
-
-
-class Quote(BaseModel):
-    text: str
-    source_id: str
-    page: int | None
 
 
 class Check(BaseModel):
@@ -191,7 +184,7 @@ def _prompt(claim: str, titles: dict[str, str], passages: list[Passage]) -> tupl
         numbered += lines.values()
         inside = "\n".join(f"[{i}] {line}" for i, line in enumerate(lines, first))
         # Without these signs a source cannot close its own box
-        inside = f"Title: {' '.join(titles[source_id].split())}\n{inside}".translate(_NO_TAGS)
+        inside = f"Title: {' '.join(titles[source_id].split())}\n{inside}".translate(NO_TAGS)
         boxes.append(f"<source>\n{inside}\n</source>")
     return _PROMPT.format(sources="\n".join(boxes), claim=claim), numbered
 

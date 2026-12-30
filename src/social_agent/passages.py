@@ -20,6 +20,15 @@ _COMMON = frozenset(
 )
 
 
+NO_TAGS = str.maketrans("<>", "  ")  # without these signs a text cannot close its box in a prompt
+
+
+class Quote(BaseModel):
+    text: str
+    source_id: str
+    page: int | None
+
+
 class Passage(BaseModel):
     source_id: str
     page: int | None
@@ -41,6 +50,15 @@ def split_source(source: Source, full: bool = False) -> list[Passage]:
         for number, page in pages
         for sentences in _join(_sentences(page, by_line=number is None))
     ]
+
+
+def numbered_sentences(source: Source) -> list[Quote]:
+    """The whole source in order. A sentence that comes back, such as a page header, counts once."""
+    found: dict[str, Quote] = {}
+    for page in source.pages:
+        for text in _sentences(page.text, by_line=page.number is None):
+            found.setdefault(text, Quote(text=text, source_id=source.id, page=page.number))
+    return list(found.values())
 
 
 def _rest(source: Source) -> str:
