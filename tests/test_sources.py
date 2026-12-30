@@ -56,6 +56,11 @@ def test_an_article_about_bot_checks_is_not_blocked():
     assert "verify you are human" in s.pages[0].text
 
 
+@pytest.mark.parametrize("mark", ["\ufffe", "\x02"])
+def test_a_word_split_at_a_line_end_is_joined(mark):
+    assert sources.join_split_words(f"the same re{mark}\r\npair") == "the same repair"
+
+
 def test_a_plain_text_file_is_read_as_it_is():
     notes = "# Notes\n1,214 runs"
     s = read_source("t", "T", "https://example.com/t.md", client(notes, kind="text/plain"))

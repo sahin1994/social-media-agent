@@ -106,8 +106,8 @@ A claim can be Supported by the person's own file or repo. If that source is pri
 1. The model lists claims. Code confirms that each one is an exact piece of the draft.
 2. Code also flags any sentence with a number, a name or a comparison that the model left out.
 3. Code finds likely passages by text search and by matching numbers.
-4. The model says whether a passage means the same thing and copies out the quote.
-5. Code confirms that the quote really exists in the saved source and that the claim's numbers appear in it. If not, the claim can't be green.
+4. Every sentence gets a number. The model points to the sentences that state the fact and says whether they mean the same thing.
+5. Code takes the quote from the saved source, so it can't be invented, and checks that the claim's numbers appear in it. If not, the claim can't be green.
 6. If nothing is found in the cleaned text, the full page text is searched.
 7. If there is still nothing, the agent runs one new search for that claim. The same applies to claims added while editing. Four of the ten searches per post are kept for this.
 

@@ -203,6 +203,8 @@ def test_ollama_not_running_raises_a_clear_error():
 | Still nothing, and something was blocked | Couldn't check |
 | Still nothing | Not found |
 
+> **Changed while building:** the model copied quotes badly, gluing sentences together. It now points to numbered sentences, and code takes the words from the source. It also gives one judgment per source instead of one per passage, because a true claim about one case was marked wrong when the source also covered another case.
+
 - [ ] **Step 1: Write the failing tests** with a `FakeModel` that returns prepared findings
 
 ```python

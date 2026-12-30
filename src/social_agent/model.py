@@ -1,5 +1,6 @@
 """Ask a local model a question and get an answer in a fixed form."""
 
+import json
 from typing import Protocol
 
 import httpx
@@ -35,16 +36,22 @@ class OllamaModel:
         # At temperature 0 a repeated question gets the same answer, so the second try differs
         for temperature in (0, 0.4):
             try:
-                return answer.model_validate_json(self._send(prompt, answer, temperature))
+                text = self._send(prompt, answer, temperature)
+                # Some models put a sentence or a code fence around the answer
+                return answer.model_validate_json(text[text.find("{") : text.rfind("}") + 1])
             except ValidationError:
                 continue
         raise ModelError(f"{self.name} did not answer in the expected form")
 
     def _send(self, prompt: str, answer: type[BaseModel], temperature: float) -> str:
+        schema = answer.model_json_schema()
+        # Some models ignore "format" when thinking is off, so the form is also asked for in words
+        prompt += "\n\nAnswer with JSON only, no other text. It must fit this schema:\n"
+        prompt += json.dumps(schema)
         body = {
             "model": self.name,
             "messages": [{"role": "user", "content": prompt}],
-            "format": answer.model_json_schema(),
+            "format": schema,
             "stream": False,
             "think": False,
             # num_predict stops a model that keeps writing without end

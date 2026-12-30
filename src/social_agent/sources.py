@@ -97,14 +97,18 @@ def _download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
         raise SourceBlocked("The site could not be reached") from e
 
 
+def join_split_words(text: str) -> str:
+    """The PDF reader puts one of two marks where a word was split at the end of a line."""
+    return re.sub(r"[\ufffe\x02]\s*", "", text)
+
+
 def _pdf_pages(content: bytes) -> list[Page]:
     try:
         pdf = pypdfium2.PdfDocument(content)
     except pypdfium2.PdfiumError as e:
         raise SourceBlocked("The PDF could not be opened") from e
     with pdf:
-        # U+FFFE marks a word that was split at the end of a line
-        texts = [re.sub(r"\ufffe\s*", "", p.get_textpage().get_text_bounded()) for p in pdf]
+        texts = [join_split_words(p.get_textpage().get_text_bounded()) for p in pdf]
     if not any(t.strip() for t in texts):
         raise SourceBlocked("The PDF has no text, so it is probably a scan")
     return [Page(number=i, text=t) for i, t in enumerate(texts, 1)]

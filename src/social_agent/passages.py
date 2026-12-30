@@ -10,6 +10,7 @@ from social_agent.numbers import find_numbers, missing_numbers
 from social_agent.sources import Source
 
 MAX_CHARS = 1000
+MAX_SENTENCE = 400  # tables without sentence ends are cut into pieces of this size
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-Z0-9])")
 _COMMON = frozenset(
     "a about an and are as at be been but by can did do does for from had has have how if in into "
@@ -21,7 +22,11 @@ _COMMON = frozenset(
 class Passage(BaseModel):
     source_id: str
     page: int | None
-    text: str
+    sentences: list[str]
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.sentences)
 
 
 def split_source(source: Source, full: bool = False) -> list[Passage]:
@@ -31,9 +36,9 @@ def split_source(source: Source, full: bool = False) -> list[Passage]:
     """
     pages = [(None, _rest(source))] if full else [(p.number, p.text) for p in source.pages]
     return [
-        Passage(source_id=source.id, page=number, text=text)
+        Passage(source_id=source.id, page=number, sentences=sentences)
         for number, page in pages
-        for text in _join(split_sentences(page, by_line=number is None))
+        for sentences in _join(_sentences(page, by_line=number is None))
     ]
 
 
@@ -41,7 +46,7 @@ def _rest(source: Source) -> str:
     rest = " ".join(source.full_text.split())
     if rest:
         for page in source.pages:
-            for sentence in split_sentences(page.text, by_line=True):
+            for sentence in _sentences(page.text, by_line=True):
                 if len(sentence) > 10:
                     rest = rest.replace(sentence, "\n")
     # Single words left over from menus are of no use
@@ -49,15 +54,15 @@ def _rest(source: Source) -> str:
     return "\n".join(x for x in lines if len(x.split()) > 2 or any(c.isdigit() for c in x))
 
 
-def split_sentences(text: str, by_line: bool = False) -> list[str]:
+def _sentences(text: str, by_line: bool = False) -> list[str]:
     # On a web page a new line is a new paragraph or table row. In a PDF it is only a line end.
     blocks = text.splitlines() if by_line else [text]
     found = []
     for block in blocks:
         for sentence in _SENTENCE_END.split(" ".join(block.split())):
-            while len(sentence) > MAX_CHARS:
-                cut = sentence.rfind(" ", 0, MAX_CHARS + 1)
-                cut = cut if cut > 0 else MAX_CHARS
+            while len(sentence) > MAX_SENTENCE:
+                cut = sentence.rfind(" ", 0, MAX_SENTENCE + 1)
+                cut = cut if cut > 0 else MAX_SENTENCE
                 found.append(sentence[:cut])
                 sentence = sentence[cut:].lstrip()
             if sentence:
@@ -65,18 +70,18 @@ def split_sentences(text: str, by_line: bool = False) -> list[str]:
     return found
 
 
-def _join(sentences: list[str]) -> list[str]:
-    passages, current, length = [], [], 0
+def _join(sentences: list[str]) -> list[list[str]]:
+    passages: list[list[str]] = []
+    current, length = [], 0
     for s in sentences:
         if current and length + len(s) > MAX_CHARS:
-            passages.append(" ".join(current))
-            last = current[-1]
-            current = [last] if len(last) + 1 + len(s) <= MAX_CHARS and len(current) > 1 else []
-            length = sum(len(c) + 1 for c in current)
+            passages.append(current)
+            current = [current[-1]]
+            length = len(current[0]) + 1
         current.append(s)
         length += len(s) + 1
     if current:
-        passages.append(" ".join(current))
+        passages.append(current)
     return passages
 
 

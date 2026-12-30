@@ -32,10 +32,18 @@ def test_sends_the_answer_format_and_returns_it_checked():
     m, sent = ollama('{"word": "yes"}')
     assert m.ask("Hello", Word) == Word(word="yes")
     assert sent[0]["model"] == "tiny"
-    assert sent[0]["messages"] == [{"role": "user", "content": "Hello"}]
+    [message] = sent[0]["messages"]
+    assert message["content"].startswith("Hello")
+    # Some models ignore "format" when thinking is off, so the form is also asked for in words
+    assert json.dumps(Word.model_json_schema()) in message["content"]
     assert sent[0]["format"] == Word.model_json_schema()
     assert sent[0]["options"]["temperature"] == 0
     assert sent[0]["think"] is False
+
+
+def test_an_answer_wrapped_in_other_text_is_understood():
+    m, _ = ollama('Here it is:\n```json\n{"word": "yes"}\n```')
+    assert m.ask("Hello", Word).word == "yes"
 
 
 def test_a_broken_answer_is_tried_once_more_in_another_way():
