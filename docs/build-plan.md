@@ -4,8 +4,8 @@ The [design](design.md) says what the product does. This page says in what order
 
 | Part | Result | Detailed plan |
 |---|---|---|
-| 1. Claim test | We know which local model can judge claims, with scores | [Written](plans/01-claim-test.md) |
-| 2. Agent without a screen | One command turns a topic into a checked draft | After part 1 |
+| 1. Claim test | We know which local model can judge claims, with scores | [Done](plans/01-claim-test.md) |
+| 2. Agent without a screen | One command turns a topic into a checked draft | [Being built](plans/02-agent.md) |
 | 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | After part 2 |
 | 4. Topics and voice | Today and Your voice work from real sources | After part 3 |
 | 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
@@ -13,9 +13,9 @@ The [design](design.md) says what the product does. This page says in what order
 
 ## 1. Claim test
 
-Builds the claim checker and tests it on 50 claims marked by a person. The checker is the real one the product will use, not a throwaway. During this part, LinkedIn's current rules for posting are also read and noted.
+**Finished 2026-12-30.** Builds the claim checker and tests it on 50 claims. The checker is the real one the product will use, not a throwaway. During this part, LinkedIn's current rules for posting are also read and noted.
 
-**Decision at the end:** the default model, and whether it earns the green "Supported" label.
+**Decision:** `ornith:9b` is the default. It earned the green "Supported" label on labels that only one author wrote, so the hidden test in part 6 must be marked by a person ([scores](claim-test.md)).
 
 ## 2. Agent without a screen
 

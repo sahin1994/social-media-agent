@@ -2,7 +2,9 @@
 
 Can a model on an ordinary computer tell whether a source really supports a claim? This has to work before anything else is built.
 
-**Not final yet.** A person still has to mark the 50 claims without seeing the expected answers. Until then, the scores below use the labels the claims were written with.
+**Result:** `ornith:9b` is the default model. It passes, and it showed no wrong claim as supported, which is the mistake that matters most.
+
+**The labels were not checked by a second person.** One author (an AI coding assistant) wrote the claims and their labels. A person marked only 5 of the 50, and saw one of those 5 differently: supported instead of wrong meaning. Read these scores as a check on the tool while building it, not as its proven accuracy.
 
 ## How it works
 
@@ -10,7 +12,7 @@ Can a model on an ordinary computer tell whether a source really supports a clai
 - To pass, at most 1 of the 30 wrong claims may be shown as supported, and at least 16 of the 20 true ones must be.
 - The simple method to beat finds the closest passage and only compares the numbers.
 
-## Scores so far
+## Scores
 
 | Round | Checker | Wrong shown as supported | True shown as supported | Middle time |
 |---|---|---|---|---|

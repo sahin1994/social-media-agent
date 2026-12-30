@@ -1,0 +1,22 @@
+{
+ "c01": {
+  "label": "wrong_number",
+  "seconds": 14
+ },
+ "c02": {
+  "label": "supported",
+  "seconds": 2
+ },
+ "c03": {
+  "label": "supported",
+  "seconds": 6
+ },
+ "c04": {
+  "label": "wrong_meaning",
+  "seconds": 5
+ },
+ "c05": {
+  "label": "not_in_source",
+  "seconds": 6
+ }
+}

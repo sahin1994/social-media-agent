@@ -150,7 +150,7 @@ All were tested on one Mac on 2026-12-30 unless marked. Scores are in [research]
 | Web pages | Trafilatura | 61 of 70 pages, 0.7 s each |
 | PDFs | pypdfium2 | 25 of 25 table rows, 11 of 12 sentences, 0.3 s for 8 files |
 | PDF tables | Docling, optional download of about 1.6 GB | Every check right, 60 s for 8 files |
-| Models | Ollama, local | Chosen by the first milestone |
+| Models | Ollama with `ornith:9b`, local | 0 of 30 wrong claims shown as supported, 17 of 20 true ones ([claim test](claim-test.md)) |
 | Agent steps | LangGraph | Used in earlier projects |
 | Backend | Python, FastAPI, Pydantic | Used in earlier projects |
 | Data and text search | SQLite | Not tested here |
@@ -173,7 +173,7 @@ All were tested on one Mac on 2026-12-30 unless marked. Scores are in [research]
 
 - One command installs it and one starts it. The app runs directly on the computer, not in Docker, so that it can use the system's keychain and read chosen folders.
 - One Python process serves the web app and runs the agent. Data sits in one folder in the person's home directory.
-- Ollama is installed separately. The setup screen checks for it and for enough memory. A 9B model needs about 16 GB. The final advice depends on which model passes the claim test.
+- Ollama is installed separately. The setup screen checks for it and for enough memory. The default 9B model needs about 16 GB.
 - SearXNG runs in Docker, and the app starts it. Without Docker, the person can add a Tavily key or paste links. Everything else still works.
 - **Demo mode** opens a recorded sample run with no model, Docker or account.
 - Built and tested on macOS first. Automated tests also run on Linux. Windows is not promised.
