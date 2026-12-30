@@ -4,13 +4,13 @@ import subprocess
 import sys
 
 import pytest
+from test_graph import SEARCH, STUDY, Brain, Engine, build  # noqa: F401
 
 from social_agent.graph import Agent, Stopped
 from social_agent.profile import Profile
 from social_agent.search import Search
 from social_agent.store import Busy, Store
 from social_agent.web import open_client
-from tests.test_graph import SEARCH, STUDY, Brain, Engine, build  # noqa: F401
 
 
 class Writer(Brain):

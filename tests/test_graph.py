@@ -459,9 +459,7 @@ def test_an_added_source_that_is_blocked_is_told(build):
     assert "refused" in agent.look(run)["blocked"][0]
 
 
-CHANGED = (
-    "Fixes come back.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
-)
+CHANGED = "Fixes return.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
 
 
 def test_a_change_is_written_and_only_new_sentences_are_checked(build):
@@ -473,7 +471,7 @@ def test_a_change_is_written_and_only_new_sentences_are_checked(build):
     data = agent.go_on(run, {"do": "change", "ask": "Make it shorter", "claim": 3}).data
     assert data["text"] == CHANGED
     assert data["claims"][1]["result"] == "Your words"
-    assert data["claims"][2]["result"] == "Not found"
+    assert data["claims"][2]["result"] == "Doesn't match"
     assert data["typed"] == ["Make it shorter"]
     assert agent.go_on(run, {"do": "undo"}).data["text"] == before["text"]
 

@@ -32,6 +32,7 @@ HELP = """\
   e                    edit the text
   c                    check again what could not be checked
   allow NAME           allow a private name in this post
+  change WORDS         ask the agent to change something
   u                    undo the last change of the text
   cite end             where the sources stand: end, comment or none
   a                    approve this exact text, with its sources
@@ -248,6 +249,8 @@ def _decision(data: dict[str, Any]) -> dict[str, Any] | None:
                 return None
             case ["c"]:
                 return {"do": "check_again"}
+            case ["change", *_]:
+                return {"do": "change", "ask": line.removeprefix("change").strip()}
             case ["u"]:
                 return {"do": "undo"}
             case ["cite", where]:
@@ -344,7 +347,7 @@ def show_post(data: dict[str, Any]) -> None:
         if opening != data["opening"]:
             print(f"  {number}  {opening}")
     for problem in data["problems"]:
-        print(f"\nNote about the first draft: {problem}")
+        print(f"\nNote about the draft: {problem}")
     if data["approved"]:
         print("\nApproved. This is the text to copy. Any change needs a new approval.")
         print(f"\n{data['final']}")
