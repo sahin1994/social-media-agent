@@ -1,0 +1,62 @@
+# Build plan
+
+The [design](design.md) says what the product does. This page says in what order it is built. Each part ends with something that works and can be tested. A part gets its own detailed plan just before it starts, because the result of part 1 changes the parts after it.
+
+| Part | Result | Detailed plan |
+|---|---|---|
+| 1. Claim test | We know which local model can judge claims, with scores | [Written](plans/01-claim-test.md) |
+| 2. Agent without a screen | One command turns a topic into a checked draft | After part 1 |
+| 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | After part 2 |
+| 4. Topics and voice | Today and Your voice work from real sources | After part 3 |
+| 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
+| 6. Release | Hidden test, demo mode, fresh install | Last |
+
+## 1. Claim test
+
+Builds the claim checker and tests it on 50 claims marked by a person. The checker is the real one the product will use, not a throwaway. During this part, LinkedIn's current rules for posting are also read and noted.
+
+**Decision at the end:** the default model, and whether it earns the green "Supported" label.
+
+## 2. Agent without a screen
+
+- Steps in LangGraph: find sources, ask, write, pull out claims, check claims, check private names, wait for review.
+- The run waits for answers and carries on later, even after a restart.
+- Search through SearXNG, then Yahoo, then Tavily, with the limits in the design. Every tool sits behind one small interface.
+- Only normal web addresses are opened. The person's own network is refused.
+- A claim with no match gets one new search before it is called "Not found".
+- Blue "Your words", settling a claim, and approval of one exact text.
+- One gate checks everything that leaves the computer against the "never mention" list.
+- Every step is saved: input, output, reason, time, failures, and what was sent out.
+
+**Done when** a topic and typed answers become a checked draft, a blocked search is reported as blocked, and a stopped run can continue.
+
+## 3. Web app
+
+- FastAPI sends live steps to a React app. One Python process serves both.
+- Screens: Questions, Draft and check, Publish, Agent activity, and first setup.
+- Editing a sentence clears its result. Approval belongs to one exact text.
+- The app accepts requests only from the same computer and its own pages.
+
+**Done when** a person who has not seen the code can go from an idea to a copied post, and can open every step on the way.
+
+## 4. Topics and voice
+
+- Today: news feeds, arXiv, GitHub repos and chosen folders.
+- Your voice: sample posts, rules and the "never mention" list.
+- Tests: the blind voice comparison, invented experience, and two weeks of topic picks.
+
+**Done when** the scores are written down, good or bad.
+
+## 5. Direct LinkedIn posting
+
+- Connecting a developer app, keychain storage, and a warning before access ends.
+- The same approval can never be posted twice. An unclear reply is never retried.
+
+**Done when** one approved test post is published once. If the setup is too hard for ordinary users, version 1 ships with copying only.
+
+## 6. Release
+
+- The hidden 100 claims are marked and scored once.
+- Demo mode, install guide, and a fresh install on another computer.
+- The README reports every score and its weak points.
+- The final name is chosen before the repo is public.
