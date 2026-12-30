@@ -38,7 +38,7 @@ flowchart LR
     R -->|approve| E[Approved text]
 ```
 
-The model chooses what to do only at "Decide". There it can make at most 10 decisions, 6 searches and 12 page visits, and keep 5 sources. Every step is saved, so a stopped run loses at most the step it was in.
+The model chooses what to do only at "Decide". There it can make at most 10 decisions, 6 searches and 12 page visits, and keep 5 sources. A claim that no source speaks about gets one search of its own, with at most 2 pages. All searches together are at most 10 for a post. Every step is saved, so a stopped run loses at most the step it was in.
 
 ## What a claim can be
 
@@ -47,25 +47,27 @@ The model chooses what to do only at "Decide". There it can make at most 10 deci
 | Supported | A source says the same, and the quote is shown |
 | Your words | You said it, or you marked it as your guess |
 | Doesn't match | A source says something else, or you never said it |
-| Not found | Everything could be read, and nothing says it |
-| Couldn't check | A page or search did not work, so nobody knows |
+| Not found | Every page that was tried could be read, and the parts that fit best do not say it |
+| Couldn't check | A page, a search or the model did not work, or the claim is of a kind the check cannot judge. `c` tries again |
 
 A post can only be approved when every open claim is settled: use the source's words, mark it as a guess, remove it, or say why you know it is true. Any change of the text cancels the approval, and only changed sentences are checked again.
 
 ## What leaves your computer
 
-- The words of a search, and the addresses of pages. Every one is listed in the step that sent it.
-- Names on your "never mention" list are never searched, and they stop the approval until you allow them.
+- The words of a search. For a claim that no source speaks about, this is the whole sentence from your draft.
+- The addresses of pages. Each one is listed in the step that opened it, but not the further addresses a site leads to.
+- Names on your "never mention" list are never searched, and they stop the approval until you allow them. Other spellings such as `#AcmeCorp` or `Acme's` are found too. A name inside one small word, such as `acmecorp` for "Acme", is not, so add that spelling to the list.
 - The model runs on your computer. LangGraph's tracing service is switched off in the code.
 
 ## What the trials showed
 
-Three real runs with `ornith:9b` on a Mac with an M5 Pro took one to three minutes each, without the time to answer.
+Five real runs with `ornith:9b` on a Mac with an M5 Pro took about one to three minutes each, without the time to answer.
 
 - It wrote "I still feel faster" and "it ran the tests, saw them pass" for a person who never said so. Both were caught.
 - It described one study as two, because the study and the page about it were both given. Sources with the same title are now one.
-- A true sentence was marked "Doesn't match", because the model misread one of two sources. This needs one click from the person.
+- A true sentence was marked "Doesn't match", because the model misread one of two sources. The person can settle it by hand.
+- It copies whole sentences from a source without quotation marks. This is still open, so read for it before you post.
 
-On sentences written for the test, the check for the person's own words let through 0 of 13 invented ones in the group it was improved on, and 1 of 8 in a new group. It accepted 9 of 11 and 6 of 6 true ones. These groups are small and were written by the builder.
+On sentences written for the test, the check for the person's own words let through 0 of 13 invented ones in the group it was improved on, and 1 of 8 in a new group. It accepted 9 of 11 and 6 of 6 true ones. One rule was added after the new group was seen. These groups are small and were written by the builder.
 
 These trials used given links. A full run with the search service is still open.

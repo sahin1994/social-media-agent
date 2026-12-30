@@ -69,7 +69,7 @@ This document specifies version 1. Later versions get their own design.
 4. **Write.** One draft under 1,300 characters and three opening lines, using only the answers and the sources.
 5. **Pull out claims.** Every outside fact is listed.
 6. **Check claims.** See section 6.
-7. **Check private names.** An exact word match against the "never mention" list, ignoring capital letters. No AI is involved. A match blocks approval until the person removes the name or allows it for this one post.
+7. **Check private names.** A word match against the "never mention" list. Capital letters, accents, signs between the words and forms such as #AcmeCorp do not matter. No AI is involved. A match blocks approval until the person removes the name or allows it for this one post.
 8. **Review.** The person edits, settles each claim and approves.
 9. **Publish.** Only the approved text can be published.
 
