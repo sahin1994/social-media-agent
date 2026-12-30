@@ -68,6 +68,16 @@ def test_a_stopped_run_carries_on(tmp_path):
     assert set(load_results(file)) == {c.id for c in CLAIMS}
 
 
+def test_a_changed_claim_is_checked_again(tmp_path):
+    file = tmp_path / "r.jsonl"
+    run(CLAIMS[:2], Counting(), lambda _: STUDY, file)
+    model = Counting()
+    new = Claim(id="c1", text="The study followed 99 runs", source_id="s")
+    run([CLAIMS[0], new], model, lambda _: STUDY, file)
+    assert model.calls == 1
+    assert load_results(file)["c1"]["claim"] == new.text
+
+
 def test_a_result_keeps_what_is_needed_to_look_into_it(tmp_path):
     run(CLAIMS[:1], Counting(), lambda _: STUDY, tmp_path / "r.jsonl")
     saved = json.loads((tmp_path / "r.jsonl").read_text())

@@ -33,6 +33,14 @@ def test_a_mark_can_be_changed_or_cleared(tmp_path):
     assert store.marks() == {}
 
 
+def test_a_skipped_claim_comes_back_last(tmp_path):
+    store = MarkStore(tmp_path / "m.json")
+    store.save("c02", Label.supported, 1)
+    assert store.next_unmarked(CLAIMS, after="c02").id == "c03"
+    store.save("c03", Label.supported, 1)
+    assert store.next_unmarked(CLAIMS, after="c03").id == "c01"
+
+
 def test_nothing_is_left_when_all_are_marked(tmp_path):
     store = MarkStore(tmp_path / "m.json")
     for c in CLAIMS:

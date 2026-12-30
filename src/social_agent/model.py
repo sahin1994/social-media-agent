@@ -55,7 +55,7 @@ class OllamaModel:
             "stream": False,
             "think": False,
             # num_predict stops a model that keeps writing without end
-            "options": {"temperature": temperature, "num_ctx": 8192, "num_predict": 1500},
+            "options": {"temperature": temperature, "num_ctx": 16384, "num_predict": 1500},
         }
         try:
             reply = self._client.post(self._url, json=body)
@@ -63,6 +63,10 @@ class OllamaModel:
             raise ModelError(f"{self.name} took too long to answer") from e
         except httpx.HTTPError as e:
             raise ModelUnavailable("The model could not be reached. Is Ollama running?") from e
-        if reply.is_error:
-            raise ModelUnavailable(f"Ollama answered with an error: {reply.text[:200]}")
-        return reply.json()["message"]["content"]
+        if reply.is_error:  # 404 means that the model is not installed
+            kind = ModelUnavailable if reply.status_code == 404 else ModelError
+            raise kind(f"Ollama answered with an error: {reply.text[:200]}")
+        try:
+            return reply.json()["message"]["content"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise ModelError("Ollama gave an answer that could not be read") from e

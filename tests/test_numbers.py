@@ -19,9 +19,20 @@ from social_agent.numbers import find_numbers, missing_numbers
         ("a threefold rise", 3, "x"),
         ("400x cheaper", 400, "x"),
         ("eleven mistakes", 11, ""),
-        ("the same mistake eleven times", 11, ""),
+        ("the same mistake eleven times", 11, "times"),
         ("twenty-five people", 25, ""),
-        ("30ms delay", 30, ""),
+        ("30ms delay", 30, "ms"),
+        ("a 30-second delay", 30, "s"),
+        ("16 GB of memory", 16, "GB"),
+        ("a million users", 1_000_000, ""),
+        ("two dozen people", 24, ""),
+        ("62-percent of runs", 62, "%"),
+        ("half of the runs", 50, "%"),
+        ("cut by a third.", 100 / 3, "%"),
+        ("three quarters of the runs", 75, "%"),
+        ("half a million users", 500_000, ""),
+        ("revenue doubled", 2, "x"),
+        ("it halves the cost", 50, "%"),
     ],
 )
 def test_finds_a_number(text, value, unit):
@@ -50,14 +61,31 @@ def test_marks_powers(text):
         "One new study",
         "the 2nd run",
         "version 2.1.0",
+        "the first half of the year",
+        "a third party tool",
+        "an hour and a half",
+        "please double-check it",
     ],
 )
 def test_ignores_names_and_references(text):
     assert find_numbers(text) == []
 
 
-def test_a_range_shares_its_unit():
-    assert [(n.value, n.unit) for n in find_numbers("10-20% of runs")] == [(10, "%"), (20, "%")]
+@pytest.mark.parametrize(
+    ("text", "values", "unit"),
+    [
+        ("10-20% of runs", [10, 20], "%"),
+        ("between 30 and 40 percent", [30, 40], "%"),
+        ("$2-3 million", [2_000_000, 3_000_000], "$"),
+        ("5 to 10 days", [5, 10], "day"),
+    ],
+)
+def test_a_range_shares_its_unit_and_scale(text, values, unit):
+    assert [(n.value, n.unit) for n in find_numbers(text)] == [(v, unit) for v in values]
+
+
+def test_two_numbers_joined_by_and_stay_apart():
+    assert [n.unit for n in find_numbers("In 9 projects and 62% of runs")] == ["", "%"]
 
 
 @pytest.mark.parametrize(
@@ -76,6 +104,20 @@ def test_a_range_shares_its_unit():
         ("more than 1,200 runs", "1,214 runs", 0),
         ("four projects", "4 projects", 0),
         ("3.3 · 10^18 steps", "3.3 · 10^18 steps", 1),  # never matched by code
+        ("30 milliseconds", "30 seconds", 1),
+        ("16 GB", "16 MB", 1),
+        ("15 months", "15 consecutive months", 0),
+        ("a million users", "a billion users", 1),
+        ("half of the runs", "a third of the runs", 1),
+        ("half of the runs", "50% of the runs", 0),
+        ("revenue doubled", "revenue rose by 5%", 1),
+        ("revenue doubled", "1.6 times higher revenue", 1),
+        ("more than 60% failed", "58% failed", 1),
+        ("under 2%", "1.96%", 0),
+        ("under 2%", "2.1%", 1),
+        ("100% uptime", "99.6% uptime", 1),
+        ("0% of runs failed", "0.4% of runs failed", 1),
+        ("10,000 times", "10,000x", 0),
     ],
 )
 def test_compares_numbers(claim, quote, missing):

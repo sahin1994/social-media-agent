@@ -20,6 +20,8 @@ def ollama(*replies):
         reply = left.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if isinstance(reply, bytes):
+            return httpx.Response(200, content=reply)
         if isinstance(reply, int):
             return httpx.Response(reply, json={"error": "model 'tiny' not found"})
         return httpx.Response(200, json={"message": {"content": reply}, "done_reason": "stop"})
@@ -62,6 +64,14 @@ def test_a_slow_answer_raises_a_clear_error():
     m, _ = ollama(httpx.ReadTimeout("slow"))
     with pytest.raises(ModelError, match="took too long"):
         m.ask("Hello", Word)
+
+
+@pytest.mark.parametrize("reply", [500, b"<html>", b"{}", b'{"message": null}'])
+def test_one_failed_question_does_not_stop_the_work(reply):
+    m, _ = ollama(reply, reply)
+    with pytest.raises(ModelError) as e:
+        m.ask("Hello", Word)
+    assert not isinstance(e.value, ModelUnavailable)
 
 
 def test_ollama_not_running_raises_a_clear_error():

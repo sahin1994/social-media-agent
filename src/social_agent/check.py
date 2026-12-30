@@ -1,20 +1,23 @@
 """Check one claim against its sources.
 
 The model only points to sentences by number and says what they mean. The words of a quote always
-come from the source, and code compares the numbers, so a model cannot approve a claim by itself.
+come from the source, and code compares the numbers, so a model cannot approve a wrong number. The
+meaning is judged by the model alone.
 """
 
-import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel
 
 from social_agent.model import Model, ModelError, ModelUnavailable
-from social_agent.numbers import find_numbers, missing_numbers
+from social_agent.numbers import Number, find_numbers, missing_numbers
 from social_agent.passages import Passage, find_passages, split_source
 from social_agent.sources import Source
+
+_NO_TAGS = str.maketrans("<>", "  ")
+MAX_QUOTES = 3  # of one source, so that a number cannot come from just any sentence
 
 
 class Verdict(StrEnum):
@@ -35,6 +38,7 @@ class Check(BaseModel):
     verdict: Verdict
     reason: str
     quotes: list[Quote] = []
+    difference: str = ""  # what the model noted, also when it did not change the verdict
 
 
 class Finding(BaseModel):
@@ -89,40 +93,92 @@ def check_claim(
 ) -> Check:
     """`blocked` lists the sources and searches that failed, in words the person can read."""
 
-    def result(verdict: Verdict, reason: str, quotes: list[Quote] | None = None) -> Check:
-        return Check(claim=claim, verdict=verdict, reason=reason, quotes=quotes or [])
+    def result(verdict: Verdict, reason: str) -> Check:
+        return Check(claim=claim, verdict=verdict, reason=reason)
 
     if any(n.is_power for n in find_numbers(claim)):
         return result(Verdict.COULDNT_CHECK, "Powers are often damaged in files. Please check it.")
+    if not sources:
+        return result(Verdict.COULDNT_CHECK, "There was no source to check it against")
     try:
         # The rest of the page is only read if the article itself says nothing
         for full in (False, True):
             passages = _best_passages(claim, sources, full)
-            if passages and (found := _judge(claim, passages, model)):
-                return result(*found)
+            if passages and (found := _judge(claim, sources, passages, model)):
+                return found
     except ModelUnavailable:
         raise  # no claim can be checked, which is not a result for this one
     except ModelError as e:
         return result(Verdict.COULDNT_CHECK, str(e))
 
-    if blocked:
-        return result(Verdict.COULDNT_CHECK, f"Not found, but {'; '.join(blocked)}")
-    if not sources:
-        return result(Verdict.COULDNT_CHECK, "There was no source to check it against")
-    return result(Verdict.NOT_FOUND, "None of the sources say this")
+    if unread := [*blocked, *_pages_without_text(sources)]:
+        return result(Verdict.COULDNT_CHECK, f"Not found, but {'; '.join(unread)}")
+    return result(Verdict.NOT_FOUND, "The parts of the sources that fit best do not say this")
+
+
+def _pages_without_text(sources: list[Source]) -> list[str]:
+    return [
+        f"{empty} of {len(s.pages)} pages of {s.title} have no text"
+        for s in sources
+        if (empty := sum(not p.text.strip() for p in s.pages if p.number))
+    ]
 
 
 def _best_passages(claim: str, sources: list[Source], full: bool) -> list[Passage]:
     # Every source gets a place, so one that disagrees cannot be crowded out
-    each = max(2, 6 // max(1, len(sources)))
+    each = max(2, 14 // len(sources))
     return [p for s in sources for p in find_passages(claim, split_source(s, full), each)]
 
 
 def _judge(
-    claim: str, passages: list[Passage], model: Model
-) -> tuple[Verdict, str, list[Quote]] | None:
-    """The verdict these passages lead to, or None if they do not speak about the claim."""
-    numbered: list[Quote] = []  # sentence 1 is at place 0
+    claim: str, sources: list[Source], passages: list[Passage], model: Model
+) -> Check | None:
+    """The result these passages lead to, or None if they do not speak about the claim."""
+    titles = {s.id: s.title for s in sources}
+    prompt, numbered = _prompt(claim, titles, passages)
+    answer = model.ask(prompt, Findings)
+    findings = [f for f in answer.findings if f.relation != "unrelated"]
+    if not findings:
+        return None
+
+    # One sentence that does not exist makes the whole finding worthless
+    real = [
+        (f, _most_fitting(claim, [numbered[n - 1] for n in dict.fromkeys(f.sentences)]))
+        for f in findings
+        if f.sentences and all(1 <= n <= len(numbered) for n in f.sentences)
+    ]
+    quotes = list({(q.source_id, q.text): q for _, quoted in real for q in quoted}.values())
+
+    def result(verdict: Verdict, reason: str) -> Check:
+        noted = _joined(f.difference for f in findings)
+        return Check(claim=claim, verdict=verdict, reason=reason, quotes=quotes, difference=noted)
+
+    if differences := [f.difference for f, _ in real if f.relation == "different"]:
+        return result(
+            Verdict.DOESNT_MATCH, _joined(differences) or "The source says something else"
+        )
+    if differences := [f.difference for f in findings if f.relation == "different"]:
+        why = "The model saw a difference but could not show where"
+        return result(Verdict.COULDNT_CHECK, f"{why}: {_joined(differences)}".rstrip(": "))
+    if not real:
+        return result(Verdict.COULDNT_CHECK, "The model could not show where the source says this")
+
+    # One source must give all the numbers. The fewest missing comes first.
+    missing, quoted = min(
+        ((_missing(claim, quoted, titles), quoted) for _, quoted in real), key=lambda m: len(m[0])
+    )
+    if missing:
+        listed = ", ".join(n.text for n in missing)
+        there = {(n.unit, n.is_year) for q in quoted for n in find_numbers(q.text)}
+        if any((n.unit, n.is_year) in there for n in missing):
+            return result(Verdict.DOESNT_MATCH, f"The source gives another number than {listed}")
+        return result(Verdict.COULDNT_CHECK, f"The quote does not mention {listed}")
+    return result(Verdict.SUPPORTED, "The source says the same")
+
+
+def _prompt(claim: str, titles: dict[str, str], passages: list[Passage]) -> tuple[str, list[Quote]]:
+    """The question, and the sentences it shows. Sentence 1 is at place 0."""
+    numbered: list[Quote] = []
     boxes = []
     for source_id in dict.fromkeys(p.source_id for p in passages):
         lines = {
@@ -133,32 +189,27 @@ def _judge(
         }
         first = len(numbered) + 1
         numbered += lines.values()
-        # A source must not be able to close its own box
-        shown = (re.sub(r"</?source", "", line) for line in lines)
-        inside = "\n".join(f"[{i}] {line}" for i, line in enumerate(shown, first))
+        inside = "\n".join(f"[{i}] {line}" for i, line in enumerate(lines, first))
+        # Without these signs a source cannot close its own box
+        inside = f"Title: {' '.join(titles[source_id].split())}\n{inside}".translate(_NO_TAGS)
         boxes.append(f"<source>\n{inside}\n</source>")
+    return _PROMPT.format(sources="\n".join(boxes), claim=claim), numbered
 
-    answer = model.ask(_PROMPT.format(sources="\n".join(boxes), claim=claim), Findings)
-    findings = [f for f in answer.findings if f.relation != "unrelated"]
-    if not findings:
-        return None
-    # One sentence that does not exist makes the whole finding worthless
-    real = [
-        f for f in findings if f.sentences and all(1 <= n <= len(numbered) for n in f.sentences)
-    ]
-    if not real:
-        return Verdict.COULDNT_CHECK, "The model could not show where the source says this", []
-    quotes = [numbered[n - 1] for n in sorted({n for f in real for n in f.sentences})]
 
-    differences = [f.difference for f in real if f.relation == "different"]
-    if differences:
-        why = "; ".join(d for d in differences if d) or "The source says something else"
-        return Verdict.DOESNT_MATCH, why, quotes
+def _most_fitting(claim: str, quotes: list[Quote]) -> list[Quote]:
+    if len(quotes) <= MAX_QUOTES:
+        return quotes
+    each = [Passage(source_id=str(i), page=None, sentences=[q.text]) for i, q in enumerate(quotes)]
+    best = {int(p.source_id) for p in find_passages(claim, each, MAX_QUOTES)}
+    return [q for i, q in enumerate(quotes) if i in best] or quotes[:MAX_QUOTES]
 
-    said = " ".join(q.text for q in quotes)
-    if missing := missing_numbers(claim, said):
-        listed = ", ".join(n.text for n in missing)
-        if {n.unit for n in missing} & {n.unit for n in find_numbers(said)}:
-            return Verdict.DOESNT_MATCH, f"The source gives another number than {listed}", quotes
-        return Verdict.COULDNT_CHECK, f"The quote does not mention {listed}", quotes
-    return Verdict.SUPPORTED, "The numbers and the meaning match the source", quotes
+
+def _missing(claim: str, quotes: list[Quote], titles: dict[str, str]) -> list[Number]:
+    missing = missing_numbers(claim, " ".join(q.text for q in quotes))
+    # A year or a name such as "PEP 703" often stands only in the title
+    title = " ".join({titles[q.source_id] for q in quotes})
+    return [n for n in missing if n.unit or missing_numbers(n.text, title)]
+
+
+def _joined(notes: Iterable[str]) -> str:
+    return "; ".join(dict.fromkeys(filter(None, notes)))

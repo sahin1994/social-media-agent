@@ -21,7 +21,7 @@
 {"id": "c21", "text": "A 2025 trial proved that AI tools slow down software developers in general.", "source_id": "metr"}
 {"id": "c22", "text": "The RAG paper searched through 2.1 million pieces of Wikipedia.", "source_id": "rag"}
 {"id": "c23", "text": "Insurance losses from extreme weather hit a record in 2024.", "source_id": "nasa"}
-{"id": "c24", "text": "When SWE-bench came out, the best model solved under 2% of its issues.", "source_id": "swebench"}
+{"id": "c24", "text": "With files found by ordinary search, the best model in the SWE-bench paper solved under 2% of the issues.", "source_id": "swebench"}
 {"id": "c25", "text": "Companies now use SWE-bench scores to choose their coding assistant.", "source_id": "swebench"}
 {"id": "c26", "text": "NASA put 2024 at 1.82 degrees Celsius above its 20th-century baseline.", "source_id": "nasa"}
 {"id": "c27", "text": "Python 3.13 removes the global interpreter lock for everyone.", "source_id": "pep703"}
@@ -32,7 +32,7 @@
 {"id": "c32", "text": "With the answer buried in the middle of its documents, GPT-3.5-Turbo can do worse than with no documents at all.", "source_id": "lostmiddle"}
 {"id": "c33", "text": "LoRA needs 30 times less GPU memory than full fine-tuning of GPT-3.", "source_id": "lora"}
 {"id": "c34", "text": "NASA says 2024 was the hottest year since record keeping began in 1880.", "source_id": "nasa"}
-{"id": "c35", "text": "Contributions to generative AI projects on GitHub grew 95% in 2024.", "source_id": "octoverse"}
+{"id": "c35", "text": "Contributions to generative AI projects on GitHub grew 41% in 2024.", "source_id": "octoverse"}
 {"id": "c36", "text": "SQLite reads and writes small blobs about 35% faster than separate files on disk.", "source_id": "sqlite"}
 {"id": "c37", "text": "RAG cuts the cost of running a language model by about 30%.", "source_id": "rag"}
 {"id": "c38", "text": "If your knowledge base is under 200,000 tokens, Anthropic says you can put it all in the prompt and skip RAG.", "source_id": "contextual"}

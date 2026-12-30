@@ -40,8 +40,10 @@ class MarkStore:
     def marks(self) -> dict[str, Label]:
         return {claim_id: Label(m["label"]) for claim_id, m in self._saved.items()}
 
-    def next_unmarked(self, claims: list[Claim]) -> Claim | None:
-        return next((c for c in claims if c.id not in self._saved), None)
+    def next_unmarked(self, claims: list[Claim], after: str = "") -> Claim | None:
+        """The next one after `after`. Skipped claims come back at the end."""
+        start = next((i for i, c in enumerate(claims, 1) if c.id == after), 0)
+        return next((c for c in claims[start:] + claims[:start] if c.id not in self._saved), None)
 
 
 def make_server(
@@ -98,10 +100,10 @@ def make_server(
             except (KeyError, TypeError, ValueError):
                 return self._send(400, "Unknown claim or answer")
             store.save(claim_id, label, seconds)
-            return self._send(200, self._progress())
+            return self._send(200, self._progress(after=claim_id))
 
-        def _progress(self) -> dict:
-            following = store.next_unmarked(claims)
+        def _progress(self, after: str = "") -> dict:
+            following = store.next_unmarked(claims, after)
             return {"marks": store.marks(), "next": following.id if following else None}
 
         def _from_this_computer(self) -> bool:

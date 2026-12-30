@@ -39,6 +39,25 @@ def test_pdf_line_breaks_do_not_end_a_sentence():
     assert p.text == "The same repair was repeated often."
 
 
+def test_hard_wrapped_lines_are_joined():
+    # A half sentence can say the opposite of the whole one
+    text = "In our tests the agents do not\nrepeat repairs often. Runs:\n- one\n- two\n\nThe end"
+    [p] = split_source(source(text, paged=False))
+    assert p.sentences == [
+        "In our tests the agents do not repeat repairs often.",
+        "Runs:",
+        "- one",
+        "- two",
+        "The end",
+    ]
+
+
+def test_long_lines_are_joined_before_a_name_too():
+    first = "This PEP proposes a build option that removes the lock from the reference"
+    [p] = split_source(source(f"{first}\nPython interpreter. Good.\nNext", paged=False))
+    assert p.sentences == [f"{first} Python interpreter.", "Good.", "Next"]
+
+
 def test_full_uses_the_whole_page_text():
     s = source("Clean text.", full_text="Released on January 26, 2023", paged=False)
     assert [p.text for p in split_source(s, full=True)] == ["Released on January 26, 2023"]

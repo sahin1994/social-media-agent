@@ -35,7 +35,7 @@ def run(
     file.parent.mkdir(parents=True, exist_ok=True)
     with file.open("a") as out:
         for claim in claims:
-            if claim.id in done:
+            if done.get(claim.id, {}).get("claim") == claim.text:
                 continue
             started = time.monotonic()
             check = check_claim(claim.text, [find_source(claim.source_id)], model)

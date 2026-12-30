@@ -12,6 +12,7 @@ from social_agent.sources import Source
 MAX_CHARS = 1000
 MAX_SENTENCE = 400  # tables without sentence ends are cut into pieces of this size
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-Z0-9])")
+_NEW_BLOCK = re.compile(r"[-*•|#>]|\d+[.)]\s")  # a list item, table row or heading
 _COMMON = frozenset(
     "a about an and are as at be been but by can did do does for from had has have how if in into "
     "is it its more most no not of on or our so than that the their them then there these they "
@@ -56,7 +57,7 @@ def _rest(source: Source) -> str:
 
 def _sentences(text: str, by_line: bool = False) -> list[str]:
     # On a web page a new line is a new paragraph or table row. In a PDF it is only a line end.
-    blocks = text.splitlines() if by_line else [text]
+    blocks = _blocks(text) if by_line else [text]
     found = []
     for block in blocks:
         for sentence in _SENTENCE_END.split(" ".join(block.split())):
@@ -68,6 +69,20 @@ def _sentences(text: str, by_line: bool = False) -> list[str]:
             if sentence:
                 found.append(sentence)
     return found
+
+
+def _blocks(text: str) -> list[str]:
+    """Lines, with sentences put back together that were wrapped at a fixed width."""
+    blocks: list[str] = []
+    last = ""
+    for line in map(str.strip, text.splitlines()):
+        wrapped = last and line and last[-1] not in ".!?:|" and not _NEW_BLOCK.match(line)
+        if wrapped and (line[0].islower() or 60 <= len(last) <= 100):
+            blocks[-1] += f" {line}"
+        elif line:
+            blocks.append(line)
+        last = line
+    return blocks
 
 
 def _join(sentences: list[str]) -> list[list[str]]:

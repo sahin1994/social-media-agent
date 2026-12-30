@@ -1,5 +1,6 @@
 """Read a web page or a PDF into text, or say plainly why it could not be read."""
 
+import codecs
 import logging
 import re
 import time
@@ -14,6 +15,7 @@ logging.getLogger("trafilatura").setLevel(logging.CRITICAL)  # we report failure
 
 MAX_BYTES = 20_000_000
 MAX_SECONDS = 20
+MIN_CHARS = 60  # less than this is a page that did not load
 _pdf_lock = Lock()  # the PDF library crashes when two threads use it at once
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; page-reader)"}
 _ROBOT_CHECK = re.compile(
@@ -21,6 +23,9 @@ _ROBOT_CHECK = re.compile(
     r"|just a moment|are you a robot|captcha|access denied|enable javascript",
     re.IGNORECASE,
 )
+
+_SIGN_IN = re.compile(r"(?:subscribe|sign in|log in|register) to (?:continue|read)", re.IGNORECASE)
+_CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.IGNORECASE)
 
 
 class Page(BaseModel):
@@ -55,11 +60,11 @@ def open_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
 
 
 def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
-    content, kind, encoding = _download(url, client)
+    content, kind, charset = _download(url, client)
     if content.startswith(b"%PDF"):
         return Source(id=id, title=title, url=url, pages=_pdf_pages(content))
 
-    html = content.decode(encoding, errors="replace")
+    html = content.decode(_encoding(content, charset), errors="replace")
     if kind in ("text/plain", "text/markdown") and html.strip():
         return Source(id=id, title=title, url=url, pages=[Page(number=None, text=html)])
 
@@ -68,15 +73,19 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
     # Only a short page can be a robot check. A long one may be an article about them.
     if len(full_text) < 1500 and _ROBOT_CHECK.search(full_text):
         raise SourceBlocked("The site showed a robot check")
+    if len(full_text) < 1500 and _SIGN_IN.search(full_text):
+        raise SourceBlocked("The site asks people to sign in or subscribe")
     if not text and not full_text:
         raise SourceBlocked("The page was empty")
+    if max(len(text), len(full_text)) < MIN_CHARS:
+        raise SourceBlocked("The page had almost no text")
     return Source(
         id=id, title=title, url=url, pages=[Page(number=None, text=text)], full_text=full_text
     )
 
 
 def _download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
-    """The content, its type and its text encoding."""
+    """The content, its type and the text encoding the site names, if any."""
     deadline = time.monotonic() + MAX_SECONDS
     content = bytearray()
     try:
@@ -92,11 +101,21 @@ def _download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
                 if time.monotonic() > deadline:
                     raise SourceBlocked("The site was too slow")
             kind = reply.headers.get("content-type", "").partition(";")[0].strip().lower()
-            return bytes(content), kind, reply.charset_encoding or "utf-8"
+            return bytes(content), kind, reply.charset_encoding or ""
     except httpx.TimeoutException as e:
         raise SourceBlocked("The site was too slow") from e
     except httpx.HTTPError as e:
         raise SourceBlocked("The site could not be reached") from e
+
+
+def _encoding(content: bytes, charset: str) -> str:
+    in_page = _CHARSET.search(content, 0, 2048)
+    for name in (charset, in_page[1].decode() if in_page else ""):
+        try:
+            return codecs.lookup(name).name
+        except LookupError:
+            continue
+    return "utf-8"
 
 
 def join_split_words(text: str) -> str:

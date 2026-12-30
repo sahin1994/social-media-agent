@@ -42,6 +42,8 @@ def test_pdf_keeps_page_numbers():
         (client("gone", status=404), "404"),
         (client("", status=202), "empty"),
         (client("<html><body><p>Verifying your browser</p></body></html>"), "robot"),
+        (client("<html><body><p>Loading...</p></body></html>"), "almost no text"),
+        (client("<html><body><p>Subscribe to read this article</p></body></html>"), "sign in"),
         (client(make_pdf(""), kind="application/pdf"), "no text"),
         (client(b"%PDF-1.4 broken", kind="application/pdf"), "could not be opened"),
     ],
@@ -77,6 +79,15 @@ def test_a_plain_text_file_is_read_as_it_is():
     notes = "# Notes\n1,214 runs"
     s = read_source("t", "T", "https://example.com/t.md", client(notes, kind="text/plain"))
     assert s.pages[0].text == notes
+
+
+@pytest.mark.parametrize(
+    ("kind", "encoding"), [("text/html", "cp1252"), ("text/html; charset=nonsense", "utf-8")]
+)
+def test_the_text_encoding_is_found(kind, encoding):
+    page = ARTICLE.replace("<head>", f'<head><meta charset="{encoding}">').replace("62%", "£5m")
+    s = read_source("g", "G", "https://example.com/g", client(page.encode(encoding), kind=kind))
+    assert "£5m" in s.pages[0].text
 
 
 def test_a_site_that_cannot_be_reached_is_blocked():
