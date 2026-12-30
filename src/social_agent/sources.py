@@ -27,6 +27,7 @@ _ROBOT_CHECK = re.compile(
 
 _SIGN_IN = re.compile(r"(?:subscribe|sign in|log in|register) to (?:continue|read)", re.IGNORECASE)
 _ARXIV = re.compile(r"https?://(?:www\.)?arxiv\.org/abs/([\w./-]+)")
+_CUT = re.compile(r"\.\.\.|\u2026")
 _CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.IGNORECASE)
 
 
@@ -46,7 +47,8 @@ class Source(BaseModel):
 
 
 def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
-    """An empty title is filled in from the page."""
+    """An empty title, or one that a search engine cut, is taken from the page."""
+    given, title = title, "" if _CUT.search(title) else title
     address = check_address(url)
     unnamed = f"{address.host}{address.path}".rstrip("/")
     # The summary page of a paper holds only its summary, so the paper itself is read
@@ -57,11 +59,12 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
         own_title, pages = _read_pdf(content)
         if paper and not title:
             title = _paper_title(url, client)
-        return Source(id=id, title=title or own_title or unnamed, url=url, pages=pages)
+        return Source(id=id, title=title or own_title or given or unnamed, url=url, pages=pages)
 
     html = content.decode(_encoding(content, charset), errors="replace")
     if kind in ("text/plain", "text/markdown") and html.strip():
-        return Source(id=id, title=title or unnamed, url=url, pages=[Page(number=None, text=html)])
+        title = title or given or unnamed
+        return Source(id=id, title=title, url=url, pages=[Page(number=None, text=html)])
 
     text = trafilatura.extract(html, include_tables=True, include_comments=False) or ""
     full_text = trafilatura.html2txt(html) if html.strip() else ""
@@ -76,7 +79,7 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
         raise SourceBlocked("The page had almost no text")
     if not title:
         about = trafilatura.extract_metadata(html)
-        title = (about and about.title) or unnamed
+        title = (about and about.title) or given or unnamed
     return Source(
         id=id, title=title, url=url, pages=[Page(number=None, text=text)], full_text=full_text
     )

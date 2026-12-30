@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -27,30 +27,55 @@ class Post(BaseModel):
     typed: list[str] = []  # sentences the person wrote into the draft
     allowed: list[str] = []  # private names the person allowed for this post
     approved: bool = False
+    cite: Literal["end", "comment", "none"] = "end"  # where the sources are shown
+    before: dict[str, Any] | None = None  # the post before the last change of its text
 
 
-def why_not(post: Post, never_mention: Sequence[str]) -> list[str]:
+def sources_text(sources: Sequence[dict[str, str]]) -> str:
+    return "\n".join(["Sources:", *(f"- {s['title']}: {s['url']}" for s in sources)])
+
+
+def final_text(post: Post, sources: Sequence[dict[str, str]]) -> str:
+    """Exactly what is copied and published."""
+    if post.cite != "end" or not sources:
+        return post.text
+    return f"{post.text}\n\n{sources_text(sources)}"
+
+
+def why_not(
+    post: Post, never_mention: Sequence[str], sources: Sequence[dict[str, str]] = ()
+) -> list[str]:
     """What still stands in the way of approval."""
     still_open = [i for i, c in enumerate(post.claims, 1) if c.open]
-    names = names_left(post, never_mention)
+    names = names_left(post, never_mention, sources)
     reasons = []
     if not post.text.strip():
         reasons.append("The post is empty")
     if still_open:
         reasons.append(f"These claims are open: {', '.join(map(str, still_open))}")
     if names:
-        reasons.append(f"These private names are in the text: {', '.join(names)}")
+        reasons.append(f"These private names are in the text or its sources: {', '.join(names)}")
     return reasons
 
 
-def names_left(post: Post, never_mention: Sequence[str]) -> list[str]:
-    return [n for n in find_names(post.text, never_mention) if n not in post.allowed]
+def names_left(
+    post: Post, never_mention: Sequence[str], sources: Sequence[dict[str, str]] = ()
+) -> list[str]:
+    shown = post.text if post.cite == "none" else f"{post.text}\n{sources_text(sources)}"
+    return [n for n in find_names(shown, never_mention) if n not in post.allowed]
 
 
 def apply(
-    post: Post, reply: dict[str, Any], never_mention: Sequence[str], titles: dict[str, str]
+    post: Post,
+    reply: dict[str, Any],
+    never_mention: Sequence[str],
+    titles: dict[str, str],
+    sources: Sequence[dict[str, str]] = (),
 ) -> Post:
-    """The post after the reply. Every change of the text cancels an approval."""
+    """The post after the reply. Every change of the text cancels an approval.
+
+    `titles` names all sources of the run. `sources` are the ones that are shown to readers.
+    """
     if reply.get("shown", post.text) != post.text:
         raise ReplyError("The post was changed in another window. Look at it again first")
     match reply:
@@ -70,16 +95,25 @@ def apply(
             return post.model_copy(update={"claims": claims})
         case {"do": "open_with", "number": int(number)}:
             return _open_with(post, number)
+        case {"do": "undo"}:
+            if not post.before:
+                raise ReplyError("There is nothing to undo")
+            # Not an edit: the old text may be the model's, so it never counts as typed
+            return Post(**post.before).model_copy(update={"cite": post.cite, "approved": False})
+        case {"do": "cite", "where": "end" | "comment" | "none" as where}:
+            if where == post.cite:
+                return post
+            return post.model_copy(update={"cite": where, "approved": False})
         case {"do": "settle", "claim": int(number), "how": str(how)}:
             if not 1 <= number <= len(post.claims):
                 raise ReplyError(f"There is no claim {number}")
             return _settle(post, number - 1, how, str(reply.get("note", "")).strip(), titles)
         case {"do": "allow_name", "name": str(name)}:
-            if name not in names_left(post, never_mention):
+            if name not in names_left(post, never_mention, sources):
                 raise ReplyError(f"{name} is not one of the names found")
             return post.model_copy(update={"allowed": [*post.allowed, name]})
         case {"do": "approve"}:
-            if reasons := why_not(post, never_mention):
+            if reasons := why_not(post, never_mention, sources):
                 raise ReplyError(". ".join(reasons))
             return post.model_copy(update={"approved": True})
     raise ReplyError(f"This cannot be done: {reply}")
@@ -167,7 +201,8 @@ def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
 
 
 def _changed(post: Post, text: str, **more: Any) -> Post:
-    return post.model_copy(update={"text": text, "approved": False, **more})
+    before = post.model_dump(mode="json", exclude={"before"})
+    return post.model_copy(update={"text": text, "approved": False, "before": before, **more})
 
 
 def _replace(text: str, index: int, new: str) -> str:

@@ -114,6 +114,16 @@ def test_an_empty_title_comes_from_the_page():
     assert read_source("a", "", "https://example.com/a", client(ARTICLE)).title == "Repairs"
 
 
+@pytest.mark.parametrize("cut", ["Repairs ...", "Rep\u2026", "Study: Repairs ... - Example"])
+def test_a_title_that_a_search_engine_cut_is_taken_from_the_page(cut):
+    assert read_source("a", cut, "https://example.com/a", client(ARTICLE)).title == "Repairs"
+
+
+def test_a_cut_title_is_better_than_none():
+    page = f"<html><body><article><p>{'Some text. ' * 20}</p></article></body></html>"
+    assert read_source("a", "Rep...", "https://example.com/a", client(page)).title == "Rep..."
+
+
 def test_a_page_without_any_title_is_named_by_its_address():
     s = read_source("a", "", "https://example.com/a", client(PARAGRAPH, kind="text/plain"))
     assert s.title == "example.com/a"

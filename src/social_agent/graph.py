@@ -13,7 +13,7 @@ import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 import httpx
@@ -29,7 +29,15 @@ from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.profile import PrivateName, Profile, find_names
 from social_agent.record import Kind, Recorder, Step
 from social_agent.research import Action, Note, SourceNotes, Status, decide, read_all, take_notes
-from social_agent.review import Post, ReplyError, apply, names_left, why_not
+from social_agent.review import (
+    Post,
+    ReplyError,
+    apply,
+    final_text,
+    names_left,
+    sources_text,
+    why_not,
+)
 from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
 from social_agent.store import SavedStep, State, Store
@@ -69,6 +77,7 @@ class Page(TypedDict):
     title: str
     url: str
     own: bool  # the person's own page or repo
+    why: NotRequired[str]  # it was kept
 
 
 class RunState(TypedDict, total=False):
@@ -196,6 +205,36 @@ class Agent:
     def waiting(self, run_id: str) -> Waiting | None:
         found = self._graph.get_state(_config(run_id)).interrupts
         return Waiting(**found[0].value) if found else None
+
+    def look(self, run_id: str) -> dict[str, Any]:
+        """Everything the screens show about a run, also while the agent works on it."""
+        run = self.store.run(run_id)
+        held = self.store.is_held(run.id)  # asked first, so a run that just ended is not "stopped"
+        found = self._graph.get_state(_config(run.id))
+        state, waiting = found.values, found.interrupts
+        doing = "running" if held else "waiting" if waiting else "stopped"
+        if run.state == "failed" and not held:
+            doing = "done"
+        return {
+            "run": run.model_dump(),
+            "doing": doing,
+            "wants": waiting[0].value["kind"] if waiting and not held else "",
+            "questions": state.get("questions", []),
+            "answers": state.get("answers", []),
+            "kept_answers": self.store.kept_answers(run.id),
+            "sources": state.get("kept", []),
+            "blocked": state.get("blocked", []),
+            "post": self._shown(state, Post(**state["post"])) if state.get("post") else None,
+        }
+
+    def published(self, run_id: str) -> None:
+        """The person says that they posted the approved text."""
+        run_id = self.store.run(run_id).id
+        with self.store.hold(run_id):
+            state = self.store.run(run_id).state
+            if state not in ("approved", "published"):
+                raise ReplyError("Approve the post first")
+            self.store.set_state(run_id, "published")
 
     def delete(self, run_id: str) -> None:
         run_id = self.store.run(run_id).id
@@ -329,7 +368,7 @@ class Agent:
         result = "Kept" if keep else "Dropped"
         return {
             "to_read": left,
-            "kept": [*state.get("kept", []), *([page] if keep else [])],
+            "kept": [*state.get("kept", []), *([{**page, "why": found.why}] if keep else [])],
             "notes": [*state.get("notes", []), *(n.model_dump() for n in found.notes)],
             "log": [*state.get("log", []), f'{result} "{page["title"]}": {found.why}'],
         }
@@ -519,7 +558,7 @@ class Agent:
         with self._step(state, "Your decision", "waiting for you", "", reply):
             new = self._apply(state, reply)
         if new.approved and not post.approved:
-            self.store.approve(state["run_id"], new.text)
+            self.store.approve(state["run_id"], final_text(new, self._cited(state, new)))
         elif post.approved and not new.approved:
             self.store.cancel_approval(state["run_id"])
         return {"post": new.model_dump(mode="json")}
@@ -528,22 +567,31 @@ class Agent:
 
     def _apply(self, state: RunState, reply: dict[str, Any]) -> Post:
         titles = {p["id"]: p["title"] for p in state.get("kept", [])}
-        return apply(Post(**state["post"]), reply, self.profile.never_mention, titles)
+        post = Post(**state["post"])
+        cited = self._cited(state, post)
+        return apply(post, reply, self.profile.never_mention, titles, cited)
 
-    def _shown(self, state: RunState, post: Post) -> dict[str, Any]:
-        """Everything a screen needs."""
+    def _cited(self, state: RunState, post: Post) -> list[dict[str, str]]:
+        """The sources that support something in the text."""
         proof = {
             q.source_id for c in post.claims if c.result == Verdict.SUPPORTED for q in c.quotes
         }
-        kept = state.get("kept", [])
+        return _links([p for p in state.get("kept", []) if p["id"] in proof])
+
+    def _shown(self, state: RunState, post: Post) -> dict[str, Any]:
+        """Everything a screen needs."""
+        cited, private = self._cited(state, post), self.profile.never_mention
         return {
-            **post.model_dump(mode="json"),
+            **post.model_dump(mode="json", exclude={"before"}),
+            "can_undo": post.before is not None,
+            "final": final_text(post, cited),
+            "comment": sources_text(cited) if post.cite == "comment" and cited else "",
             "problems": state.get("problems", []),
             "open": [i for i, c in enumerate(post.claims, 1) if c.open],
-            "names": names_left(post, self.profile.never_mention),
-            "why_not": why_not(post, self.profile.never_mention),
-            "sources": _links([p for p in kept if p["id"] in proof]),
-            "titles": {p["id"]: p["title"] for p in kept},
+            "names": names_left(post, private, cited),
+            "why_not": why_not(post, private, cited),
+            "sources": cited,
+            "titles": {p["id"]: p["title"] for p in state.get("kept", [])},
         }
 
     def _sources(self, state: RunState, pages: Sequence[Page]) -> list[Source]:

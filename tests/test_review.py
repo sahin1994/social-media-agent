@@ -3,7 +3,7 @@ import pytest
 from social_agent.check import Verdict
 from social_agent.claims import Claim, split_draft, with_context
 from social_agent.passages import Quote
-from social_agent.review import Post, ReplyError, apply, why_not
+from social_agent.review import Post, ReplyError, apply, final_text, sources_text, why_not
 
 TEXT = "Fixes come back. It hurts.\n\nIn a study, 62% failed. Ask me."
 QUOTE = Quote(text="62% of failed runs repeated a fix.", source_id="s1", page=3)
@@ -23,8 +23,11 @@ def post(text=TEXT, results=None, **more):
 BAD = {"In a study, 62% failed.": Verdict.DOESNT_MATCH}
 
 
-def do(p, names=(), **reply):
-    return apply(p, reply, list(names), {"s1": "The study"})
+SOURCES = [{"title": "The study", "url": "https://example.com/study"}]
+
+
+def do(p, names=(), sources=(), **reply):
+    return apply(p, reply, list(names), {"s1": "The study"}, sources)
 
 
 def with_quote(quote=QUOTE):
@@ -155,3 +158,58 @@ def test_a_reply_that_makes_no_sense_changes_nothing(reply):
     with pytest.raises(ReplyError):
         apply(p, reply, [], {})
     assert p == post(results=BAD)
+
+
+def test_the_sources_stand_at_the_end_unless_the_person_wants_it_otherwise():
+    p = post()
+    listed = "Sources:\n- The study: https://example.com/study"
+    assert final_text(p, SOURCES) == f"{TEXT}\n\n{listed}"
+    assert final_text(p, []) == TEXT
+    comment = do(p, do="cite", where="comment")
+    assert final_text(comment, SOURCES) == TEXT
+    assert sources_text(SOURCES) == listed
+    with pytest.raises(ReplyError):
+        do(p, do="cite", where="nowhere")
+
+
+def test_another_place_for_the_sources_cancels_the_approval():
+    p = do(post(), do="approve")
+    assert not do(p, do="cite", where="none").approved
+    assert do(p, do="cite", where="end").approved  # nothing changed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"title": "Notes of Acme", "url": "https://example.com"},
+        {"title": "Notes", "url": "https://acme.com/notes"},
+    ],
+)
+def test_a_private_name_in_a_source_stops_the_approval(source):
+    p = post()
+    with pytest.raises(ReplyError, match="Acme"):
+        do(p, ["Acme"], [source], do="approve")
+    with pytest.raises(ReplyError, match="Acme"):
+        do(do(p, do="cite", where="comment"), ["Acme"], [source], do="approve")
+    left_out = do(p, do="cite", where="none")
+    assert do(left_out, ["Acme"], [source], do="approve").approved
+
+
+def test_undo_brings_back_the_text_and_its_results():
+    p = post(results=BAD)
+    removed = do(p, do="settle", claim=3, how="remove")
+    back = do(removed, do="undo")
+    assert (back.text, back.claims, back.typed) == (p.text, p.claims, [])
+    with pytest.raises(ReplyError, match="undo"):
+        do(back, do="undo")
+
+
+def test_undo_never_makes_the_words_of_the_model_the_persons_own():
+    edited = do(post(), do="edit", text="I typed this.")
+    assert edited.typed == ["I typed this."]
+    assert do(edited, do="undo").typed == []
+
+
+def test_undo_never_brings_back_an_approval():
+    p = do(post(), do="approve")
+    assert not do(do(p, do="edit", text="New."), do="undo").approved

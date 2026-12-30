@@ -167,3 +167,19 @@ def test_copied_sentences_and_a_site_taken_for_an_author_are_written_again(body,
         assert problems[0] in model.prompts[1]
     else:
         assert problems == []
+
+
+def test_a_change_is_asked_with_the_facts_and_the_chosen_sentence():
+    model = Scripted(Changed(text="**New** text \u2014 here."))
+    text, problems = change_text(
+        "Old text. More.", "Shorter", "Old text.", ["I saw it."], [], SOURCES, Profile(), model
+    )
+    assert (text, problems) == ("New text, here.", [])
+    [prompt] = model.prompts
+    assert all(part in prompt for part in ("Old text. More.", "Shorter", "I saw it."))
+    assert "Only this sentence: Old text." in prompt
+
+
+def test_an_empty_change_is_an_error():
+    with pytest.raises(ModelError):
+        change_text("Old.", "Shorter", "", [], [], SOURCES, Profile(), Scripted(Changed(text=" ")))

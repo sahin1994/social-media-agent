@@ -32,7 +32,9 @@ HELP = """\
   e                    edit the text
   c                    check again what could not be checked
   allow NAME           allow a private name in this post
-  a                    approve this exact text
+  u                    undo the last change of the text
+  cite end             where the sources stand: end, comment or none
+  a                    approve this exact text, with its sources
   q                    leave. Everything is saved"""
 
 
@@ -246,6 +248,10 @@ def _decision(data: dict[str, Any]) -> dict[str, Any] | None:
                 return None
             case ["c"]:
                 return {"do": "check_again"}
+            case ["u"]:
+                return {"do": "undo"}
+            case ["cite", where]:
+                return {"do": "cite", "where": where}
             case ["a"]:
                 return {"do": "approve"}
             case ["e"]:
@@ -340,7 +346,10 @@ def show_post(data: dict[str, Any]) -> None:
     for problem in data["problems"]:
         print(f"\nNote about the first draft: {problem}")
     if data["approved"]:
-        print("\nApproved. You can copy the text. Any change needs a new approval.")
+        print("\nApproved. This is the text to copy. Any change needs a new approval.")
+        print(f"\n{data['final']}")
+        if data["comment"]:
+            print(f"\nFor the first comment:\n{data['comment']}")
     else:
         for reason in data["why_not"]:
             print(f"\n{reason}")

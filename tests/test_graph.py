@@ -139,7 +139,9 @@ def test_from_an_idea_to_an_approved_post(build):
 
     waiting = agent.go_on(run, {"do": "approve"})
     assert waiting.data["approved"]
-    assert agent.store.run(run).approved_text == waiting.data["text"]
+    assert waiting.data["sources"] == [{"title": "T", "url": STUDY}]
+    assert waiting.data["final"] == f"{waiting.data['text']}\n\nSources:\n- T: {STUDY}"
+    assert agent.store.run(run).approved_text == waiting.data["final"]
     assert engine.asked == ["agents repeat fixes"]
 
 
@@ -370,3 +372,131 @@ def test_what_a_reply_shows_can_be_sent_as_json(build):
     run, waiting = agent.start("Agents repeat fixes", links=[STUDY])
     json.dumps(waiting.model_dump())
     json.dumps(agent.go_on(run, ANSWERS).model_dump())
+
+
+# For the screens
+
+
+def test_look_tells_what_a_run_is_doing(build):
+    brain = Brain()
+    agent = build(brain)
+    run = agent.new("Agents", [STUDY])
+    assert agent.look(run)["doing"] == "stopped"
+    agent.go_on(run)
+    seen = agent.look(run)
+    assert (seen["doing"], seen["wants"]) == ("waiting", "answers")
+    assert seen["questions"] == ["Did you see it?", "What do you think?"]
+    [source] = seen["sources"]
+    assert (source["url"], source["why"], source["own"]) == (STUDY, "It counts runs", False)
+    with agent.store.hold(run):
+        assert agent.look(run)["doing"] == "running"
+    agent.go_on(run, ANSWERS)
+    seen = agent.look(run)
+    assert seen["wants"] == "review"
+    assert seen["answers"] == ["I saw it last week."]
+    assert seen["post"]["open"] == []
+
+
+def test_the_draft_can_be_read_while_its_claims_are_checked(build):
+    brain = Brain()
+    agent = build(brain)
+    run, _ = agent.start("Agents", [STUDY])
+
+    def broken(_):
+        raise ModelUnavailable("Is Ollama running?")
+
+    brain.findings = broken  # the check of the fact, after the check of the experience
+    with pytest.raises(Stopped):
+        agent.go_on(run, ANSWERS)
+    seen = agent.look(run)
+    assert (seen["doing"], seen["wants"]) == ("stopped", "")
+    assert seen["post"]["text"].startswith(OPENINGS[0])
+    assert [c["result"] for c in seen["post"]["claims"]] == [None, "Your words", None]
+
+
+def test_only_an_approved_post_can_be_marked_as_published(build):
+    agent = build(Brain())
+    run, _ = agent.start("Agents", [STUDY])
+    agent.go_on(run, ANSWERS)
+    with pytest.raises(ReplyError, match="Approve"):
+        agent.published(run)
+    agent.go_on(run, {"do": "approve"})
+    agent.published(run)
+    agent.published(run)  # a second click changes nothing
+    assert agent.store.run(run).state == "published"
+    agent.go_on(run, {"do": "open_with", "number": 2})
+    assert agent.store.run(run).state == "in review"
+
+
+def test_a_source_can_be_added_while_the_questions_wait(build):
+    agent = build(Brain())
+    run, _ = agent.start("Agents")
+    agent.store.keep_answers(run, ["Half an answer"])
+    waiting = agent.go_on(run, {"links": [STUDY]})
+    assert waiting.kind == "answers"
+    assert waiting.data["questions"] == ["Did you see it?", "What do you think?"]
+    seen = agent.look(run)
+    assert [s["url"] for s in seen["sources"]] == [STUDY]
+    assert seen["kept_answers"] == ["Half an answer"]
+    waiting = agent.go_on(run, ANSWERS)
+    assert waiting.data["claims"][2]["result"] == "Supported"
+    assert agent.look(run)["kept_answers"] == []
+
+
+@pytest.mark.parametrize("links", [[], ["file:///etc/passwd"], [STUDY] * 7, "https://a.com", [1]])
+def test_a_source_that_cannot_be_added_changes_nothing(build, links):
+    agent = build(Brain())
+    run, _ = agent.start("Agents")
+    with pytest.raises(ReplyError):
+        agent.go_on(run, {"links": links})
+    assert agent.waiting(run).kind == "answers"
+
+
+def test_an_added_source_that_is_blocked_is_told(build):
+    agent = build(Brain())
+    run, _ = agent.start("Agents")
+    agent.go_on(run, {"links": ["https://example.com/gone"]})
+    assert "refused" in agent.look(run)["blocked"][0]
+
+
+CHANGED = "Fixes come back.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
+
+
+def test_a_change_is_written_and_only_new_sentences_are_checked(build):
+    brain = Brain()
+    agent = build(brain)
+    run, _ = agent.start("Agents", [STUDY])
+    before = agent.go_on(run, ANSWERS).data
+    brain.changed = lambda prompt: Changed(text=CHANGED)
+    data = agent.go_on(run, {"do": "change", "ask": "Make it shorter", "claim": 3}).data
+    assert data["text"] == CHANGED
+    assert data["claims"][1]["result"] == "Your words"
+    assert data["claims"][2]["result"] == "Not found"
+    assert data["typed"] == ["Make it shorter"]
+    assert agent.go_on(run, {"do": "undo"}).data["text"] == before["text"]
+
+
+def test_a_change_the_model_cannot_make_leaves_the_text(build):
+    brain = Brain()
+    agent = build(brain)
+    run, _ = agent.start("Agents", [STUDY])
+    before = agent.go_on(run, ANSWERS).data
+
+    def broken(_):
+        raise ModelError("It did not answer")
+
+    brain.changed = broken
+    data = agent.go_on(run, {"do": "change", "ask": "Make it shorter"}).data
+    assert data["text"] == before["text"]
+    assert "did not answer" in data["problems"][0]
+
+
+@pytest.mark.parametrize(
+    "reply", [{"ask": " "}, {"ask": "x" * 501}, {}, {"ask": "Shorter", "claim": 99}]
+)
+def test_a_change_that_makes_no_sense_is_refused(build, reply):
+    agent = build(Brain())
+    run, _ = agent.start("Agents", [STUDY])
+    agent.go_on(run, ANSWERS)
+    with pytest.raises(ReplyError):
+        agent.go_on(run, {"do": "change", **reply})

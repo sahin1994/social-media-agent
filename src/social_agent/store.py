@@ -16,7 +16,9 @@ from pydantic import BaseModel
 from social_agent.model import ModelCall
 from social_agent.sources import Source
 
-State = Literal["researching", "waiting for answers", "writing", "in review", "approved", "failed"]
+State = Literal[
+    "researching", "waiting for answers", "writing", "in review", "approved", "published", "failed"
+]
 _TABLES = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created REAL, idea TEXT, links TEXT, own_links TEXT,
