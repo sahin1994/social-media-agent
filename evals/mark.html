@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark the claims</title>
+<style>
+  :root { --ink:#15152e; --soft:#55557a; --cobalt:#2a35d6; --ground:#e7e9ff; --line:#c3c7ee; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink); font:17px/1.55 ui-sans-serif,system-ui,sans-serif; }
+  header { background:var(--cobalt); color:#fff; padding:14px 24px; display:flex; gap:20px; align-items:center; flex-wrap:wrap; }
+  header strong { font-size:18px; }
+  #dots { display:flex; flex-wrap:wrap; gap:4px; }
+  #dots button { width:14px; height:14px; border-radius:50%; border:1.5px solid #fff; background:transparent; padding:0; cursor:pointer; }
+  #dots button.done { background:#ffe04a; border-color:#ffe04a; }
+  #dots button.now { outline:2px solid #fff; outline-offset:2px; }
+  main { max-width:860px; margin:0 auto; padding:28px 24px 60px; }
+  h1 { font:600 30px/1.3 ui-serif,Georgia,serif; margin:0 0 10px; text-wrap:balance; }
+  a { color:var(--cobalt); }
+  .answers { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:22px 0 10px; }
+  .answers button { text-align:left; padding:12px 14px; border:2px solid var(--line); border-radius:10px; background:#fff; font:inherit; color:inherit; cursor:pointer; }
+  .answers button:hover { border-color:var(--cobalt); }
+  .answers button.chosen { background:var(--cobalt); border-color:var(--cobalt); color:#fff; }
+  .answers b, .answers span { display:block; }
+  .answers span { font-size:14px; line-height:1.35; opacity:.85; }
+  .move { display:flex; gap:10px; align-items:center; margin-bottom:28px; }
+  .move button { font:inherit; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; color:inherit; cursor:pointer; }
+  #said { color:var(--soft); }
+  h2 { font-size:18px; margin:0 0 8px; }
+  .passage { background:#fff; border-radius:10px; padding:14px 18px; margin:10px 0; font:17px/1.6 ui-serif,Georgia,serif; overflow-wrap:anywhere; }
+  .passage small { display:block; font:14px ui-sans-serif,system-ui,sans-serif; color:var(--soft); }
+  label { display:block; font-weight:600; margin:26px 0 6px; }
+  input { width:100%; font:inherit; padding:11px 14px; border:2px solid var(--line); border-radius:10px; }
+  :focus-visible { outline:3px solid #ffb800; outline-offset:2px; }
+  @media (max-width:700px) { .answers { grid-template-columns:1fr 1fr; } h1 { font-size:24px; } }
+</style>
+</head>
+<body>
+<header><strong id="count"></strong><div id="dots" aria-label="All claims"></div></header>
+<main id="main" hidden>
+  <h1 id="claim"></h1>
+  <div>Source: <a id="source" target="_blank" rel="noopener"></a></div>
+  <div class="answers" id="answers"></div>
+  <div class="move"><button id="back">Back</button><button id="skip">Skip</button><span id="said" role="status"></span></div>
+  <h2>Closest passages</h2>
+  <p style="margin:0;color:var(--soft)">Found by a word search. They may miss the point, so search below if you are not sure.</p>
+  <div id="passages"></div>
+  <label for="search">Search the whole source</label>
+  <input id="search" type="search" autocomplete="off">
+  <div id="results"></div>
+</main>
+<script>
+const ANSWERS = [
+  ["supported", "Supported", "The source says this"],
+  ["wrong_number", "Wrong number", "It gives another number"],
+  ["wrong_meaning", "Wrong meaning", "It says something else, or less"],
+  ["not_in_source", "Not in the source", "It says nothing about this"],
+];
+const $ = id => document.getElementById(id);
+let ids = [], marks = {}, now = null, opened = 0, saving = false;
+
+const get = async path => (await fetch(path)).json();
+
+function show(box, passages, none) {
+  box.replaceChildren(...passages.map(p => {
+    const div = document.createElement("div"), small = document.createElement("small");
+    div.className = "passage";
+    small.textContent = p.page ? `Page ${p.page}` : "";
+    div.append(small, p.text);
+    return div;
+  }));
+  if (!passages.length) box.textContent = none;
+}
+
+function drawProgress() {
+  const done = Object.keys(marks).length;
+  $("count").textContent = done === ids.length ? `All ${done} claims are marked. You can close this page.` : `${done} of ${ids.length} marked`;
+  $("dots").replaceChildren(...ids.map((id, i) => {
+    const b = document.createElement("button");
+    b.className = (marks[id] ? "done " : "") + (id === now ? "now" : "");
+    b.title = b.ariaLabel = `Claim ${i + 1}${marks[id] ? ", marked" : ""}`;
+    b.onclick = () => open_(id);
+    return b;
+  }));
+  $("answers").replaceChildren(...ANSWERS.map(([label, name, help], i) => {
+    const b = document.createElement("button"), t = document.createElement("b"), s = document.createElement("span");
+    t.textContent = `${i + 1}. ${name}`; s.textContent = help;
+    b.className = marks[now] === label ? "chosen" : "";
+    b.ariaPressed = marks[now] === label;
+    b.append(t, s);
+    b.onclick = () => mark(label);
+    return b;
+  }));
+}
+
+async function open_(id) {
+  const c = await get(`/claim/${id}`);
+  now = id; opened = Date.now();
+  $("claim").textContent = c.text;
+  $("source").textContent = c.source.title; $("source").href = c.source.url;
+  show($("passages"), c.passages, "No passage shares words with this claim.");
+  $("search").value = ""; $("results").replaceChildren();
+  $("main").hidden = false;
+  drawProgress();
+  scrollTo(0, 0);
+}
+
+async function mark(label) {
+  // A quick second press must not answer the next claim before you have read it
+  if (saving || Date.now() - opened < 400) return;
+  saving = true;
+  const last = now;
+  const reply = await fetch("/mark", { method: "POST", body: JSON.stringify({ id: now, label, seconds: (Date.now() - opened) / 1000 }) }).catch(() => ({ ok: false }));
+  saving = false;
+  if (!reply.ok) { $("said").textContent = "Not saved. Is the program still running?"; return; }
+  const state = await reply.json();
+  marks = state.marks;
+  if (state.next) await open_(state.next); else drawProgress();
+  $("said").textContent = `Saved claim ${ids.indexOf(last) + 1}. Use the dots above to change an answer.`;
+}
+
+const step = by => open_(ids[(ids.indexOf(now) + by + ids.length) % ids.length]);
+$("back").onclick = () => step(-1);
+$("skip").onclick = () => step(1);
+
+let waiting;
+$("search").oninput = () => {
+  clearTimeout(waiting);
+  waiting = setTimeout(async () => {
+    const q = $("search").value.trim(), id = now;
+    const found = q ? await get(`/search/${id}?q=${encodeURIComponent(q)}`) : [];
+    if (id === now && q === $("search").value.trim()) show($("results"), found, q ? "Nothing found." : "");
+  }, 200);
+};
+onkeydown = e => {
+  if (e.repeat || e.target === $("search") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const answer = ANSWERS[e.key - 1];
+  if (answer) mark(answer[0]);
+};
+(async () => {
+  const state = await get("/state");
+  ids = state.ids; marks = state.marks;
+  await open_(state.next || ids[0]);
+})();
+</script>
+</body>
+</html>
