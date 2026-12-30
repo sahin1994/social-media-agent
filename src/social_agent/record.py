@@ -15,8 +15,11 @@ class Step:
         self.output: Any = None
         self.calls: list[ModelCall] = []
         self.sent_out: list[dict[str, str]] = []
+        self.before_sending: Callable[[], None] = lambda: None  # an error here stops it
 
     def sent(self, site: str, words: str) -> None:
+        """Called right before the words leave the computer."""
+        self.before_sending()
         self.sent_out.append({"site": site, "words": words})
 
 

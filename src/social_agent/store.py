@@ -1,9 +1,12 @@
 """Everything the agent keeps, in one SQLite file on the person's own computer."""
 
+import fcntl
 import json
+import os
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
@@ -28,6 +31,10 @@ CREATE TABLE IF NOT EXISTS searches (
 CREATE TABLE IF NOT EXISTS answers (run_id INTEGER PRIMARY KEY, answers TEXT);
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
+
+
+class Busy(Exception):
+    """Another window or program is working on this run."""
 
 
 class Run(BaseModel):
@@ -74,6 +81,40 @@ class Store:
 
     def close(self) -> None:
         self._db.close()
+
+    # One place at a time
+
+    @contextmanager
+    def hold(self, id: str) -> Iterator[None]:
+        """Only one window or program can work on a run. The lock ends with the program."""
+        file = self._lock_file(id)
+        try:
+            for wait in (0.05, 0.1, 0.2, 0):  # `is_held` takes it for a moment
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not wait:
+                        raise Busy("The agent is working on this post now") from None
+                    time.sleep(wait)
+            yield
+        finally:
+            os.close(file)
+
+    def is_held(self, id: str) -> bool:
+        file = self._lock_file(id)
+        try:
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(file)
+        return False
+
+    def _lock_file(self, id: str) -> int:
+        folder = self.path.parent / "locks"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        return os.open(folder / str(int(id)), os.O_RDWR | os.O_CREAT, 0o600)
 
     # Runs
 
@@ -124,6 +165,7 @@ class Store:
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
         self._do("PRAGMA wal_checkpoint(TRUNCATE)")
+        (self.path.parent / "locks" / str(int(id))).unlink(missing_ok=True)
 
     # Steps
 

@@ -28,7 +28,10 @@ def ollama(*replies):
             return httpx.Response(200, content=reply)
         if isinstance(reply, int):
             return httpx.Response(reply, json={"error": "model 'tiny' not found"})
-        return httpx.Response(200, json={"message": {"content": reply}, "done_reason": "stop"})
+        # A real answer comes in pieces, one line for each
+        pieces = [{"message": {"content": x}, "done": False} for x in (reply[:4], reply[4:])]
+        lines = [*pieces, {"message": {"content": ""}, "done": True}]
+        return httpx.Response(200, content="\n".join(map(json.dumps, lines)).encode())
 
     client = httpx.Client(transport=httpx.MockTransport(answer))
     return OllamaModel("tiny", client=client), sent
@@ -45,6 +48,21 @@ def test_sends_the_answer_format_and_returns_it_checked():
     assert sent[0]["format"] == Word.model_json_schema()
     assert sent[0]["options"]["temperature"] == 0
     assert sent[0]["think"] is False
+
+
+def test_the_text_can_be_watched_while_it_is_written():
+    m, _ = ollama('{"word": "yes"}')
+    m.on_text = (seen := []).append
+    m.ask("Hello", Word)
+    assert seen[0] == ""  # a new answer begins
+    assert seen[1] == '{"wo'
+    assert seen[-1] == '{"word": "yes"}'
+
+
+def test_an_answer_that_was_cut_off_is_not_used():
+    m, _ = ollama(json.dumps({"message": {"content": '{"word": "yes"}'}, "done": False}).encode())
+    with pytest.raises(ModelError, match="stopped in the middle"):
+        m.ask("Hello", Word)
 
 
 def test_an_answer_wrapped_in_other_text_is_understood():
@@ -123,6 +141,7 @@ def test_an_answer_to_a_cut_prompt_is_not_used():
     # Ollama drops the start of a prompt that is too long, without an error
     def answer(_):
         reply = {"message": {"content": '{"word": "yes"}'}, "prompt_eval_count": 16_384}
+        reply["done"] = True
         return httpx.Response(200, json=reply)
 
     m = OllamaModel("tiny", client=httpx.Client(transport=httpx.MockTransport(answer)))

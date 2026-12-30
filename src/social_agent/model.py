@@ -2,7 +2,7 @@
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Protocol
 
 import httpx
@@ -44,8 +44,10 @@ class OllamaModel:
         url: str = "http://127.0.0.1:11434",
         client: httpx.Client | None = None,
         on_call: Callable[[ModelCall], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ):
-        self.name, self.on_call = name, on_call
+        """`on_text` hears the answer so far. If it raises an error, the answer ends there."""
+        self.name, self.on_call, self.on_text = name, on_call, on_text
         self._url = f"{url}/api/chat"
         self._client = client or httpx.Client(
             timeout=httpx.Timeout(180, connect=5),
@@ -86,28 +88,42 @@ class OllamaModel:
             "model": self.name,
             "messages": [{"role": "user", "content": call.prompt}],
             "format": schema,
-            "stream": False,
+            "stream": True,
             "think": False,
             "options": {"temperature": temperature, "num_ctx": WINDOW, "num_predict": MAX_ANSWER},
         }
         try:
-            reply = self._client.post(self._url, json=body)
+            with self._client.stream("POST", self._url, json=body) as reply:
+                if reply.is_error:  # 404 means that the model is not installed
+                    kind = ModelUnavailable if reply.status_code == 404 else ModelError
+                    text = reply.read().decode(errors="replace")[:200]
+                    raise kind(f"Ollama answered with an error: {text}")
+                self._receive(call, reply.iter_lines())
         except httpx.TimeoutException as e:
             raise ModelError(f"{self.name} took too long to answer") from e
         except httpx.HTTPError as e:
             raise ModelUnavailable("The model could not be reached. Is Ollama running?") from e
-        if reply.is_error:  # 404 means that the model is not installed
-            kind = ModelUnavailable if reply.status_code == 404 else ModelError
-            raise kind(f"Ollama answered with an error: {reply.text[:200]}")
-        try:
-            data = reply.json()
-            call.answer = data["message"]["content"]
-            call.tokens_in = data.get("prompt_eval_count") or 0
-            call.tokens_out = data.get("eval_count") or 0
-        except (ValueError, KeyError, TypeError) as e:
-            raise ModelError("Ollama gave an answer that could not be read") from e
         if call.tokens_in > WINDOW - MAX_ANSWER:  # Ollama cuts a long prompt without an error
             raise ModelError(f"The question was too long for {self.name}")
+
+    def _receive(self, call: ModelCall, lines: Iterable[str]) -> None:
+        self._show(call)
+        data: dict = {}
+        for line in filter(None, lines):
+            try:
+                data = json.loads(line)
+                call.answer += data["message"]["content"]
+                call.tokens_in = data.get("prompt_eval_count") or 0
+                call.tokens_out = data.get("eval_count") or 0
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
+                raise ModelError("Ollama gave an answer that could not be read") from e
+            self._show(call)
+        if not data.get("done"):
+            raise ModelError("The answer stopped in the middle")
+
+    def _show(self, call: ModelCall) -> None:
+        if self.on_text:
+            self.on_text(call.answer)
 
 
 def _read[T: BaseModel](text: str, answer: type[T]) -> T:

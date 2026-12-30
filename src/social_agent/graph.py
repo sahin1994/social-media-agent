@@ -53,6 +53,10 @@ class Stopped(Exception):
     """The run could not go on now. Everything done so far is saved, so it can later."""
 
 
+class _Halted(Exception):
+    """The person paused or stopped the run."""
+
+
 class Waiting(BaseModel):
     """The person's turn."""
 
@@ -109,6 +113,11 @@ class Agent:
         db.execute("PRAGMA secure_delete=ON")
         self._saver = SqliteSaver(db)
         self._graph = self._build()
+        self._halt: Literal["", "soon", "now"] = ""
+        self.live = ""  # what the model is writing now
+
+    def close(self) -> None:
+        self._saver.conn.close()
 
     # What the person can do
 
@@ -116,6 +125,11 @@ class Agent:
         self, idea: str, links: Sequence[str] = (), own_links: Sequence[str] = ()
     ) -> tuple[str, Waiting | None]:
         """The new run, and what it waits for."""
+        run_id = self.new(idea, links, own_links)
+        return run_id, self.go_on(run_id)
+
+    def new(self, idea: str, links: Sequence[str] = (), own_links: Sequence[str] = ()) -> str:
+        """Save a run without working on it."""
         if not idea.strip():
             raise ReplyError("The idea is empty")
         if len(links) + len(own_links) > MAX_SOURCES:
@@ -129,13 +143,16 @@ class Agent:
             raise ReplyError(f"The idea is too long. At most {MAX_IDEA} characters can be used")
         own_links = list(dict.fromkeys(own_links))
         links = [link for link in dict.fromkeys(links) if link not in own_links]
-        run = self.store.new_run(idea.strip(), links, own_links)
-        return run.id, self.go_on(run.id)
+        return self.store.new_run(idea.strip(), links, own_links).id
 
     def go_on(self, run_id: str, reply: dict[str, Any] | None = None) -> Waiting | None:
         """Answer what the run waits for, or carry on a run that was stopped."""
+        run_id = self.store.run(run_id).id
+        with self.store.hold(run_id):
+            return self._go_on(run_id, reply)
+
+    def _go_on(self, run_id: str, reply: dict[str, Any] | None) -> Waiting | None:
         run = self.store.run(run_id)
-        run_id = run.id
         waiting = self.waiting(run_id)
         if waiting:
             if reply is None:
@@ -149,20 +166,42 @@ class Agent:
         else:
             pages = [_page(u) for u in run.links] + [_page(u, own=True) for u in run.own_links]
             given = {"run_id": run_id, "idea": run.idea, "to_open": pages}
+        if run.state != "failed":
+            self.store.set_state(run_id, run.state)  # the note of the last stop is old now
         try:
             self._graph.invoke(given, _config(run_id), durability="sync")
-        except ModelError as e:
+        except (ModelError, _Halted) as e:
             self.store.set_state(run_id, self.store.run(run_id).state, str(e))
             raise Stopped(str(e)) from e
+        finally:
+            self._halt = ""
         return self.waiting(run_id)
+
+    def pause(self) -> None:
+        """Called from another thread. The current step is finished first."""
+        self._halt = self._halt or "soon"
+
+    def stop(self) -> None:
+        """Called from another thread. The current step ends at the next word of the model."""
+        self._halt = "now"
+
+    def _stop_now(self) -> None:
+        if self._halt == "now":
+            raise _Halted("You stopped it")
+
+    def _watch(self, text: str) -> None:
+        self.live = text
+        self._stop_now()
 
     def waiting(self, run_id: str) -> Waiting | None:
         found = self._graph.get_state(_config(run_id)).interrupts
         return Waiting(**found[0].value) if found else None
 
     def delete(self, run_id: str) -> None:
-        self._saver.delete_thread(run_id)
-        self.store.delete_run(run_id)
+        run_id = self.store.run(run_id).id
+        with self.store.hold(run_id):
+            self._saver.delete_thread(run_id)
+            self.store.delete_run(run_id)
 
     def _check_reply(self, run_id: str, waiting: Waiting, reply: dict[str, Any]) -> None:
         if waiting.kind == "answers":
@@ -211,11 +250,20 @@ class Agent:
     def _step(
         self, state: RunState, name: str, kind: Kind, why: str, input: Any = None
     ) -> Iterator[Step]:
+        self._stop_now()
+        if self._halt:
+            raise _Halted("Paused")
         recorder = Recorder(self.store, state["run_id"], self._on_step)
         if hasattr(self.model, "on_call"):
             self.model.on_call = recorder.add_call
-        with recorder.step(name, kind, why, input) as step:
-            yield step
+        if hasattr(self.model, "on_text"):
+            self.model.on_text = self._watch
+        try:
+            with recorder.step(name, kind, why, input) as step:
+                step.before_sending = self._stop_now
+                yield step
+        finally:
+            self.live = ""
 
     def _to(self, state: RunState, new: State, note: str = "") -> None:
         self.store.set_state(state["run_id"], new, note)

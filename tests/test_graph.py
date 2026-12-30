@@ -344,7 +344,7 @@ def test_a_deleted_run_leaves_nothing_behind(build, tmp_path):
     agent.delete(run)
     assert agent.store.runs() == []
     agent.store.close()
-    kept = b"".join(f.read_bytes() for f in tmp_path.iterdir())
+    kept = b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
     assert b"secret idea" not in kept
 
 
