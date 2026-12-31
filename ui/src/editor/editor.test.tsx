@@ -85,11 +85,12 @@ it("takes another text without mixing it with the typing before, and keeps the c
 it("pastes paragraphs and line breaks, and nothing of the formatting", () => {
   open("Start. End.");
   act(() => desk.select(6));
-  const data = { getData: (kind: string) => (kind === "text/plain" ? " One.\r\nTwo.\n\nThree." : "<h1 style='color:red'>One</h1><img src=x>") };
+  const read: string[] = [];
+  const data = { getData: (kind: string) => { read.push(kind); return kind === "text/plain" ? " One.\r\nTwo.\n\nThree." : "<h1>One</h1><img src=x onerror=alert(1)>"; } };
   const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: data });
   act(() => void desk.editor!.view.dom.dispatchEvent(event));
   expect(desk.text).toBe("Start. One.\nTwo.\n\nThree. End.");
-  expect(document.querySelector("img, h1")).toBeNull();
+  expect(read).toEqual(["text/plain"]); // the page of a stranger is not even read
 });
 
 it("keeps room for a card below the paragraph of its sentence", () => {

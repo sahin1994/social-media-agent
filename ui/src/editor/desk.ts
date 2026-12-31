@@ -117,11 +117,14 @@ function open(host: HTMLElement, options: () => Options, onChange: (editor: Edit
     editable: options().editable,
     editorProps: {
       attributes: { "aria-label": "The text of the post", "aria-multiline": "true", role: "textbox", class: "text" },
-      handlePaste(view, event) {
-        const text = event.clipboardData?.getData("text/plain");
-        if (!text) return false;
-        view.dispatch(view.state.tr.replaceSelection(toSlice(view.state.schema, text)).setMeta("paste", true));
-        return true;
+      handleDOMEvents: {
+        paste(view, event) {
+          const text = event.clipboardData?.getData("text/plain");
+          if (!text || !view.editable) return false;
+          event.preventDefault();
+          view.dispatch(view.state.tr.replaceSelection(toSlice(view.state.schema, text)).setMeta("paste", true).scrollIntoView());
+          return true;
+        },
       },
     },
     onTransaction: ({ editor }) => onChange(editor),
