@@ -50,10 +50,10 @@ Each line gets a test in the task that owns the code.
 
 **Files:** `passages.py`, `claims.py`, `tests/shared/sentences.json`, `ui/src/editor/sentences.ts`
 
-**Gives:** Python `cut_sentences(line) -> list[str]`, used for drafts and for sources. TypeScript `split`, `align`, `mark(text, claims) -> Marked[]` with `claim = -1` for a changed sentence.
+**Gives:** Python `cut_sentences(line) -> list[str]`, used for drafts and for sources. In a source only dates are kept together, because cutting it like a draft made three claims of the claim test worse. TypeScript `split`, `align`, `mark(text, claims) -> Marked[]` with `claim = -1` for a changed sentence.
 
-- [ ] "Dec. 10, 2025" stays together, "It ended in Dec. We went home." does not. The same list of cases runs in Python and in TypeScript
-- [ ] A sentence that leans on a changed one loses its result too
+- [x] "Dec. 10, 2025" stays together, "It ended in Dec. We went home." does not. The same list of cases runs in Python and in TypeScript
+- [x] A sentence that leans on a changed one loses its result too
 
 ### 2. Versions
 
@@ -61,10 +61,10 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `Store.keep_version(run_id, number, parent, what, post)` (writing the same number again updates its post), `Store.versions(run_id)`, `Store.version(run_id, number)`. `Post.version: int`. Replies `undo`, `redo`, `{"do": "restore", "version": n}`. `look()["post"]["versions"]`, `can_undo`, `can_redo`. `GET /api/posts/{id}/versions/{n}`.
 
-- [ ] Undo twice, change something, and the undone versions can still be opened
-- [ ] A restored version keeps its results, so nothing is checked again. Approval is always cancelled
-- [ ] Going back never turns the model's sentences into the person's words
-- [ ] Deleting a post deletes its versions and suggestions. A post from before gets version 1 when it is opened
+- [x] Undo twice, change something, and the undone versions can still be opened
+- [x] A restored version keeps its results, so nothing is checked again. Approval is always cancelled
+- [x] Going back never turns the model's sentences into the person's words
+- [x] Deleting a post deletes its versions and suggestions. A post from before gets version 1 when it is opened
 
 ### 3. Write and check suggestions
 
@@ -76,10 +76,10 @@ Each line gets a test in the task that owns the code.
 - `Change(number, old, before, versions, used)` and `Suggestion(how, ask, words, state: "writing" | "checking" | "ready" | "failed", problem, changes)`
 - `write(request, ...) -> list[Change]` and `check_version(change, version, ...) -> Version`
 
-- [ ] Each `how` has its own short question to the model, with the sentences around, and three differently built versions for one sentence
-- [ ] For more sentences or the whole post the model names the numbers it changes. A number that does not exist, or was not asked for, is dropped. Unchanged ones are dropped too
-- [ ] Code checks first: a new number, "could" that became "can", a row of words copied from the source, a full title, a link, a hashtag, a label with a colon, a view that reads like a fact
-- [ ] Then the model: against the sources the sentence came from, or against the person's words. For a view these are the old sentence and the reason the person gave. What was added is named
+- [x] Each `how` has its own short question to the model, with the sentences around, and three differently built versions for one sentence
+- [x] For more sentences or the whole post the model names the numbers it changes. A number that does not exist, or was not asked for, is dropped. Unchanged ones are dropped too
+- [x] Code checks first: a new number, "could" that became "can", a row of words copied from the source, a full title, a link, a hashtag, a label with a colon, a view that reads like a fact
+- [x] Then the model: against the sources the sentence came from, or against the person's words. For a view these are the old sentence and the reason the person gave. What was added is named
 
 ### 4. Suggestions next to a run
 
@@ -87,11 +87,11 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `Agent.suggest(run_id, request)`, which saves after every version. `Worker.suggest(run_id, request)`, `Worker.drop(run_id)`. `POST /api/posts/{id}/suggest`, `DELETE /api/posts/{id}/suggest`. Reply `{"do": "accept", "picks": [[change, version], ...], "text": <the text in the editor>}`. The steps "change_draft" and the settling with "guess" and "source" go away.
 
-- [ ] Asking for a suggestion changes no byte of the post, also when it fails or is stopped
-- [ ] Taking a version that fits needs no new check. One that does not fit stays open. One that was not checked yet is checked in full
-- [ ] The reason somebody gave for a view counts as their words after they took it
-- [ ] Unsaved typing is sent along, and both land in one version
-- [ ] Any reply while versions are still checked stops the checking first
+- [x] Asking for a suggestion changes no byte of the post, also when it fails or is stopped
+- [x] Taking a version that fits needs no new check. One that does not fit stays open. One that was not checked yet is checked in full
+- [x] The reason somebody gave for a view counts as their words after they took it
+- [x] Unsaved typing is sent along, and both land in one version
+- [x] Any reply while versions are still checked stops the checking first
 
 ### 5. The command line
 
@@ -103,24 +103,24 @@ Each line gets a test in the task that owns the code.
 
 **Files:** `ui/src/editor/document.ts` (text in and out), `paint.ts` (colors), `editor.tsx`, `words.ts` (which words changed), `screens/draft.tsx`, `styles.css`
 
-- [ ] Type in the colored text. A changed sentence is grey, all others keep their color
-- [ ] What was typed is kept over a reload and a closed window, and nothing can be approved until it is checked or thrown away
-- [ ] Undo and redo work for typing first, then for versions. Cmd+Z, Shift+Cmd+Z, Cmd+Enter
-- [ ] The sentence with the cursor shows its result and quote on the side
-- [ ] Pasting and copying keep paragraphs and leave formatting out
+- [x] Type in the colored text. A changed sentence is grey, all others keep their color
+- [x] What was typed is kept over a reload and a closed window, and nothing can be approved until it is checked or thrown away
+- [x] Undo and redo work for typing first, then for versions. Cmd+Z, Shift+Cmd+Z, Cmd+Enter
+- [x] The sentence with the cursor shows its result and quote on the side
+- [x] Pasting and copying keep paragraphs and leave formatting out
 
 ### 7. The menu and the cards
 
 **Files:** `ui/src/editor/menu.tsx`, `card.tsx`, `screens/draft.tsx`
 
-- [ ] A small menu opens at the clicked sentence or the selected words, with what fits first. Match the source comes before Make it my view
-- [ ] The card stands below the sentence with "1 of 3", the changed words marked, the result, Use this, Keep mine, Try again, and the field to edit it first
-- [ ] For the whole post there is a card for each changed sentence, and "Use all that fit"
-- [ ] The focus goes to the card and comes back to the text. Everything has a name for screen readers
+- [x] A small menu opens at the clicked sentence or the selected words, with what fits first. Match the source comes before Make it my view
+- [x] The card stands below the sentence with "1 of 3", the changed words marked, the result, Use this, Keep mine, Try again. No field to edit it first: after taking it, the text itself can be typed in
+- [x] For the whole post there is a card for each changed sentence, and "Use all that fit"
+- [x] The focus goes to the card and comes back to the text. Everything has a name for screen readers
 
 ### 8. Versions on the screen, and the last checks
 
-- [ ] A list of versions with what was done, a look at each one, and "Go back to this one"
-- [ ] Real model: rewrites for real sentences of two posts, judged by reading them. The claim test is run again because of the new cutting
-- [ ] Real browser: Chrome with typing, pasting, selecting, both windows sizes, light and night
-- [ ] One independent review, one round of fixes, docs
+- [x] A list of versions with what was done, a look at each one, and "Go back to this one"
+- [x] Real model: rewrites for real sentences of two posts, judged by reading them. The claim test is run again because of the new cutting
+- [x] Real browser: Chrome with typing, pasting, selecting, both windows sizes, light and night
+- [x] One independent review, one round of fixes, docs

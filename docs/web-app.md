@@ -92,4 +92,12 @@ Two posts were made in the app with `ornith:9b` and real web searches, on a Mac 
 - The second draft was too long, repeated the first line, and said "a study by arxiv.org". Six of its fifteen sentences were marked as open. Some of these were true, such as "Instead, it forgot to answer in the right format", so expect to click "It is true" now and then.
 - The model also decides which sentences need no check at all. Once, when a sentence was moved to the end of the post, it was no longer checked. Sentences with a number, a name or a comparison are always checked, whatever the model says.
 
-An independent review by a second AI model found 20 problems, among them typed answers that were lost when another screen was opened. All but one small one were fixed, most of them with a test that failed before.
+**The new editor** came from the first real use: "Say it's my guess" only put a label in front of the sentence, and "Use the source's words" pasted a line that did not fit the text. It was tried with `ornith:9b` on two real drafts. Versions that match the source or give a view with a reason mostly read well and fit. Three things to know:
+
+- "Shorter" for the whole post first gave back the same sentences, and then deleted some. Now code tells the model which long sentences to write again, and nothing is deleted.
+- A version can sound a little more certain than its source and still be marked as fitting. "Delivers the same results at 10-30x lower cost" passed once. Read it before you take it.
+- A true rewrite is sometimes marked "Look at this one", for example after leaving out one small word.
+
+An independent review of the editor by a second AI model found 12 problems. The worst: a question that was rewritten into a claim was shown as fine without a check. Eleven are fixed, each with a test that failed before. One is left: after a crash or a full disk in the middle of a decision, the next click repeats the old decision.
+
+An independent review of the first version by a second AI model found 20 problems, among them typed answers that were lost when another screen was opened. All but one small one were fixed, most of them with a test that failed before.

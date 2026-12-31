@@ -4,9 +4,9 @@ An open source web app that helps engineers and researchers write LinkedIn posts
 
 > **Status: early.** You can go from an idea to a checked post in the [web app](docs/web-app.md) or [on the command line](docs/agent.md), and copy it to LinkedIn. Finding topics for you, learning your voice and posting directly are not built yet. The claim check has [scores and limits](docs/claim-test.md) you should know.
 
-![The draft screen: each claim is marked as supported, not matching, not found, or your own words](docs/screens/app-draft.png)
+![The editor: a sentence that does not match its source, and below it a new version that does](docs/screens/app-draft.png)
 
-*A real draft by a small local model, before the person settled anything. The red sentences are why the checks exist.*
+*A real draft by a small local model. The red sentences are why the checks exist. The card offers a new version that was checked against the source, and nothing changes until you take it.*
 
 ## Start
 
@@ -22,6 +22,7 @@ uv run social-agent app
 ## What makes it different
 
 - **Claims are checked, not trusted.** Each outside fact is matched to a real quote, or shown as wrong, not found or impossible to check.
+- **You stay the writer.** Type in the text like in any editor. The agent offers up to three versions of a sentence, each already checked, and you can go back to every older text.
 - **Your words stay yours.** The agent may not invent an experience or an opinion for you.
 - **Nothing is hidden.** You can see what went into each step, what came out, and what left your computer.
 - **Free and local by default.** It runs on your own computer with a local model and no keys. Only searches and page visits leave it.

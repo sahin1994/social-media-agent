@@ -26,7 +26,7 @@
 
 | Question | Choice | Why |
 |---|---|---|
-| Editor | A plain text field in the same type, not Tiptap | The text has no formatting. The highlighted view and the field swap places |
+| Editor | A plain text field in the same type, not Tiptap. Replaced by [the new editor](04-editor.md) | The text has no formatting. The highlighted view and the field swap places |
 | Live steps | Server-sent events that only say "something changed" and carry the text being written | The page then reads the normal API, so there is one source of truth and nothing to replay after a lost connection |
 | Two runs at once | Allowed. Ollama makes them wait in turn | No queue of our own |
 | Same run in two windows | A file lock for each run. The second one is told that the run is busy | Also protects against the command line running at the same time |
