@@ -1,0 +1,15 @@
+[
+  ["I saw it. It broke twice.", ["I saw it.", "It broke twice."]],
+  ["First line.\n\nSecond one! Third? yes", ["First line.", "Second one!", "Third? yes"]],
+  ["The list came out on Dec. 10, 2025. It has ten risks.", ["The list came out on Dec. 10, 2025.", "It has ten risks."]],
+  ["Released Sept. 3 by a team. Good.", ["Released Sept. 3 by a team.", "Good."]],
+  ["It ended in Dec. We went home.", ["It ended in Dec.", "We went home."]],
+  ["Did it work? No. It failed.", ["Did it work?", "No.", "It failed."]],
+  ["See Fig. 3 and No. 5 for that. Then stop.", ["See Fig. 3 and No. 5 for that.", "Then stop."]],
+  ["Small vs. Large models. Dr. Smith said so.", ["Small vs. Large models.", "Dr. Smith said so."]],
+  ["As Lee et al. Found it. (Yes.) \"Really.\" 62% of runs failed.", ["As Lee et al. Found it.", "(Yes.) \"Really.\" 62% of runs failed."]],
+  ["  Spaces around.   And between. \n one line break", ["Spaces around.", "And between.", "one line break"]],
+  ["Version 3.5 is out. J. Smith wrote e.g. Python.", ["Version 3.5 is out.", "J. Smith wrote e.g. Python."]],
+  ["Emoji \ud83d\ude80 here. Caf\u00e9 next.", ["Emoji \ud83d\ude80 here.", "Caf\u00e9 next."]],
+  ["", []]
+]
