@@ -104,7 +104,7 @@ def test_the_changes_of_the_whole_post_can_be_taken_together(person):
     new = [NewSentence(number=1, text="Fixes return."), NewSentence(number=2, text="")]
     brain.changes = lambda _: Changes(changes=new)
     _, shown = person(*START, typed=[*SAID, "change use fewer words", "1 2"], brain=brain)
-    assert "2  Fits: (take it out)" in shown
+    assert "2  Look at it: (take it out)" in shown
     assert f"Fixes return.\n\n{FACT}\n" in shown
 
 

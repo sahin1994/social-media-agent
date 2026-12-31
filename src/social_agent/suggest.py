@@ -26,6 +26,8 @@ How = Literal["source", "said", "view", "shorter", "plainer", "ask"]
 VERSIONS = 3
 MAX_ASK = 500  # characters
 _SILENT = "not there"
+_OUT = "The sentence would be gone"
+_LONG = 10  # so many words are worth making shorter or plainer
 _ROW = 8  # so many words in a row are pasted, not rewritten
 _LABEL = re.compile(
     r"^(?:my|an?|in my)?\s*(?:guess|view|take|opinion|thought|read|hunch)\s*:", re.I
@@ -178,12 +180,18 @@ The post, one numbered sentence per line:
 What the person wants: {task}
 {given}
 Rules:
-- Give back only the sentences that need a change, each with its number. Leave out all others.
 - {which}
-- An empty text takes a sentence out. Do this only if the person's wish needs it.
+- Give back only sentences with a new text, each with its number. Leave out all others.
 {rules}
 - Plain words that a person would say. No hype, no emojis, no hashtags, no links, no bold text.
 {own_rules}"""
+
+
+_GONE = "- An empty text takes a sentence out. Do this only if the person asks for less."
+_AGAIN = """
+
+Your last answer could not be used: its texts were the same as before, too long, or broke a rule. \
+Write really new texts."""
 
 
 def claims_of(text: str, known: Sequence[Claim]) -> list[Claim]:
@@ -257,12 +265,12 @@ def write(
         prompt = _ask_one(request, claims, said, notes, sources, own_rules)
     else:
         prompt = _ask_many(request, claims, said, notes, sources, own_rules)
-    for _ in range(2):  # a second try often helps a small model
+    for again in ("", _AGAIN):
         if one:
             number = request.sentences[0]
-            new = [(number, text) for text in model.ask(prompt, Versions).versions]
+            new = [(number, text) for text in model.ask(prompt + again, Versions).versions]
         else:
-            new = [(c.number, c.text) for c in model.ask(prompt, Changes).changes]
+            new = [(c.number, c.text) for c in model.ask(prompt + again, Changes).changes]
         if changes := _usable(new, request, claims, sources):
             return changes
     raise ModelError("The model wrote nothing that can be used. Try again, or say it differently")
@@ -318,16 +326,26 @@ def _ask_many(
     sources: Sequence[Source],
     own_rules: str,
 ) -> str:
-    chosen = ", ".join(map(str, request.sentences))
-    which = f"Change only these sentences: {chosen}." if chosen else "Any sentence may change."
+    numbers = request.sentences or _long_ones(request, claims)
+    which = "Any sentence may change."
+    if numbers:
+        which = f"Write a new text for each of these sentences: {', '.join(map(str, numbers))}."
     return _MANY.format(
         sentences="\n".join(f"[{i}] {c.text}" for i, c in enumerate(claims, 1)),
         task=_wish(request),
         given=_known(said, notes, sources) if request.how == "ask" else "",
         which=which,
-        rules=_SAME_RULES,
+        rules=_SAME_RULES if request.how != "ask" else f"{_GONE}\n{_SAME_RULES}",
         own_rules=own_rules,
     )
+
+
+def _long_ones(request: Request, claims: Sequence[Claim]) -> list[int]:
+    """A small model gives back what is good already. So it is told what to rewrite."""
+    if request.how == "ask":
+        return []
+    long = [i for i, c in enumerate(claims, 1) if len(c.text.split()) >= _LONG]
+    return long or list(range(1, len(claims) + 1))
 
 
 def _wish(request: Request) -> str:
@@ -391,7 +409,7 @@ def _usable(
 ) -> list[Change]:
     """The versions that can stand in the post, for sentences that exist and were asked for."""
     texts = [c.text for c in claims]
-    asked = request.sentences or range(1, len(claims) + 1)
+    asked = request.sentences or _long_ones(request, claims) or range(1, len(claims) + 1)
     many = len(request.sentences) != 1
     titles = [w for s in sources if len((w := work_of(s.title)).split()) > 3]
     found: dict[int, list[str]] = {}
@@ -402,11 +420,11 @@ def _usable(
         others = [t for i, t in enumerate(texts, 1) if i != number and len(t.split()) > 2]
         version = _tidy(text, old)
         refused = (
-            (not version and not many)
+            (not version and not (many and request.how == "ask"))
             or version in (old, *found.get(number, []))
             or _LABEL.search(version)
             or _NOT_IN_A_POST.search(version)
-            or len(version) > (_room(request, old) if not many else max(300, 2 * len(old)))
+            or len(version) > (_room(request, old))
             or any(other in version for other in others)
             or any(title in version.lower() for title in titles)
             or (request.how == "view" and not _is_view(version))
@@ -422,7 +440,7 @@ def _usable(
             nth=texts[:number].count(old),
             of=texts.count(old),
             versions=[
-                Version(text=text) if text else Version(text="", state="fits")
+                Version(text=text) if text else Version(text="", state="look", reason=_OUT)
                 for text in versions[:VERSIONS]
             ],
         )

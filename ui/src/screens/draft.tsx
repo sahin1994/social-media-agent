@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { type Asked, type Draft, type How, type Reply, useStatus } from "../api";
 import { Cards, type Pick, Strip } from "../editor/cards";
@@ -118,6 +118,7 @@ function Review({ draft }: { draft: Draft }) {
             : draft.open.length > 0 ? `${count(draft.open.length, "claim")} to settle before you can publish`
             : draft.names.length > 0 ? "A private name is in the text" : "Every claim is settled"}
         </span>
+        {changed && <button className="button" onClick={typing.throwAway}>Throw my changes away</button>}
         {changed && <button className="button main" disabled={!yourTurn || old || !desk.text.trim()} onClick={check}>Check the changes</button>}
         {!changed && checked && next !== undefined && <button className="button" onClick={() => { go(next - 1); focusText(); }}>Go to next claim</button>}
         {!changed && checked && next === undefined && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
@@ -144,7 +145,6 @@ function Review({ draft }: { draft: Draft }) {
             <button className="button" onClick={typing.throwAway}>Take the other one</button>
           </div>
         )}
-        {cards && <Strip {...cards} />}
         <div className="columns" style={{ marginTop: 0 }}>
           <div
             className="paper" ref={paper}
@@ -168,7 +168,9 @@ function Review({ draft }: { draft: Draft }) {
           </div>
         </div>
         {!published && (
-          <Bar draft={draft} desk={desk} disabled={!yourTurn || old} ready={ready} onAsk={(how, said) => ask(how, { sentences: [], words: "", ask: said })} onOpening={(number) => void tell({ do: "open_with", number })} onUndo={undo} onRedo={redo} onThrowAway={changed ? typing.throwAway : undefined} onVersions={() => setListed(true)} />
+          <Bar draft={draft} desk={desk} disabled={!yourTurn || old} ready={ready} onAsk={(how, said) => ask(how, { sentences: [], words: "", ask: said })} onOpening={(number) => void tell({ do: "open_with", number })} onUndo={undo} onRedo={redo} onVersions={() => setListed(true)}>
+            {cards && <Strip {...cards} />}
+          </Bar>
         )}
         {listed && <Versions id={id} draft={draft} disabled={!ready} why={changed ? "Check your changes or throw them away first." : ""} onRestore={(version) => void tell({ do: "restore", version })} onClose={() => setListed(false)} />}
       </div>
@@ -238,12 +240,12 @@ interface BarProps {
   onOpening: (number: number) => void;
   onUndo: () => void;
   onRedo: () => void;
-  onThrowAway?: () => void;
   onVersions: () => void;
+  children: ReactNode;
 }
 
 /** What concerns the whole post. */
-function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, onThrowAway, onVersions }: BarProps) {
+function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, onVersions, children }: BarProps) {
   const [ask, setAsk] = useState("");
   const { openings } = draft;
   const at = openings.indexOf(draft.opening);
@@ -255,6 +257,7 @@ function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, o
   };
   return (
     <section className="bar" aria-label="Change the whole post">
+      {children}
       <form onSubmit={change}>
         <input aria-label="Ask for a change of the whole post" placeholder="Change the whole post" maxLength={500} value={ask} onChange={(e) => setAsk(e.target.value)} />
         {ask.trim() ? <button className="button main" disabled={disabled}>Write it</button> : (
@@ -275,7 +278,6 @@ function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, o
         <button className="icon-button" aria-label="Undo" title="Undo" disabled={!desk.canUndo && !(ready && draft.can_undo)} onClick={onUndo}><Icon name="undo" size={20} /></button>
         <button className="icon-button" aria-label="Redo" title="Redo" disabled={!desk.canRedo && !(ready && draft.can_redo)} onClick={onRedo}><Icon name="redo" size={20} /></button>
       </span>
-      {onThrowAway && <button className="button" onClick={onThrowAway}>Throw my changes away</button>}
       {draft.versions.length > 0 && <button className="button" onClick={onVersions}>{count(draft.versions.length, "version")}</button>}
     </section>
   );

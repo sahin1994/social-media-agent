@@ -110,11 +110,13 @@ it("keeps the own sentence, or asks again", async () => {
 });
 
 it("shows changes of the whole post one by one, and takes all that fit", async () => {
-  const changes = [change(1, "I saw it.", [version("")]), change(2, BAD, [version("It failed.", { state: "look", reason: "Vague" })])];
+  const changes = [change(1, "I saw it.", [version("I saw that.")]), change(2, BAD, [version("", { state: "look", reason: "The sentence would be gone" })])];
   app.now = post({ suggestion: suggestion(changes, { request: { ...two().request, how: "shorter", sentences: [] } }) });
   const user = open("/posts/7/draft");
   expect(await screen.findAllByRole("region", { name: /^New versions of/ })).toHaveLength(2);
   expect(screen.getByText("Take this sentence out")).toBeTruthy();
+  // It stands where the request was made, so it is seen wherever the page is
+  expect(within(screen.getByRole("region", { name: "Change the whole post" })).getByText(/2 changes below/)).toBeTruthy();
   await user.click(button("Use the 1 that fits"));
   expect(last().body).toMatchObject({ do: "accept", picks: [[0, 0]] });
   await user.click(button("Keep all of mine"));

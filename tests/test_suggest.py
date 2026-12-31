@@ -153,9 +153,10 @@ def test_the_whole_post_gives_a_change_for_each_sentence_that_is_new():
             NewSentence(number=2, text="Twice."),
         ]
     )
-    changes, model = ask(request("shorter", []), answer)
+    changes, model = ask(request("ask", [], ask="Say less"), answer)
     assert [(c.number, texts(c)) for c in changes] == [(2, ["Errors spread."]), (4, [""])]
-    assert [v.state for c in changes for v in c.versions] == ["checking", "fits"]
+    # Taking a sentence out is never done together with others by one click
+    assert [v.state for c in changes for v in c.versions] == ["checking", "look"]
     assert "[3] I saw it happen." in model.prompts[0]
 
 
@@ -163,6 +164,34 @@ def test_of_some_chosen_sentences_no_other_is_changed():
     answer = Changes(changes=[NewSentence(number=n, text=f"New {n}.") for n in (1, 2, 3)])
     changes, _ = ask(request("plainer", [2, 3]), answer)
     assert [c.number for c in changes] == [2, 3]
+
+
+LONG = "Errors in one part of the system always spread to every other part of it."
+
+
+def test_to_shorten_a_post_the_long_sentences_are_named_and_only_shorter_ones_count():
+    answer = Changes(
+        changes=[
+            NewSentence(number=1, text="Agents talk."),  # it was not asked for
+            NewSentence(number=4, text=""),  # shorter does not mean gone
+            NewSentence(number=2, text="Errors in one part always spread."),
+            NewSentence(number=4, text=LONG[:-1] + ", and that is bad."),
+        ]
+    )
+    text = f"Agents talk to each other. {LONG} I saw it.\n\n{LONG}"
+    changes, model = ask(request("shorter", [], text), answer)
+    assert "each of these sentences: 2, 4." in model.prompts[0]
+    assert "An empty text" not in model.prompts[0]
+    assert [(c.number, texts(c)) for c in changes] == [(2, ["Errors in one part always spread."])]
+
+
+def test_the_second_try_says_what_was_wrong():
+    same = Changes(changes=[NewSentence(number=2, text="Errors always spread.")])
+    good = Changes(changes=[NewSentence(number=2, text="Errors spread.")])
+    changes, model = ask(request("shorter", []), same, good)
+    assert texts(changes[0]) == ["Errors spread."]
+    assert "could not be used" not in model.prompts[0]
+    assert "could not be used" in model.prompts[1]
 
 
 def test_the_whole_post_can_not_be_taken_out():
