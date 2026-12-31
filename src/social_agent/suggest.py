@@ -536,7 +536,10 @@ def _checked(
 def _says_the_same(claim: Claim, old: Claim, model: Model) -> Check:
     """A rewrite may be true and still be about something else."""
     before = Source(
-        id="old", title="The old sentence", url="", pages=[Page(number=1, text=old.text)]
+        id="old",
+        title="The old sentence",
+        url="",
+        pages=[Page(number=1, text=_LABEL.sub("", old.text).strip())],
     )
     found = check_claim(claim.text, [before], model, context=claim.before)
     if found.verdict == Verdict.NOT_FOUND:
