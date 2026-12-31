@@ -1,22 +1,18 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { type Claim, type Draft, useStatus } from "../api";
+import { type Asked, type Draft, type How, type Reply, useStatus } from "../api";
+import { Cards, type Pick, Strip } from "../editor/cards";
+import { type Desk, type Key, useDesk } from "../editor/desk";
+import { Menu } from "../editor/menu";
+import { Side } from "../editor/side";
+import { keepTyping, keptTyping } from "../editor/typing";
+import { Versions } from "../editor/versions";
 import { Icon } from "../icons";
 import { Problem, Title } from "../parts";
-import { count, paragraphs, readable } from "../text";
+import { count, readable } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
-const LOOKS = {
-  Supported: { color: "supported", icon: "check" },
-  "Doesn't match": { color: "wrong", icon: "cross" },
-  "Not found": { color: "missing", icon: "question" },
-  "Couldn't check": { color: "unsure", icon: "minus" },
-  "Your words": { color: "yours", icon: "pen" },
-} as const;
-const CHECKING = { color: "checking", icon: "busy" } as const;
-const SETTLED = { source: "The source's words", guess: "Marked as your guess", checked: "You checked it yourself" };
-
-const look = (claim: Claim) => (claim.result ? LOOKS[claim.result] : CHECKING);
+const ALWAYS: How[] = ["shorter", "plainer", "ask"];
 
 export function DraftScreen() {
   const { post, live } = usePostFrame();
@@ -35,98 +31,189 @@ export function DraftScreen() {
 }
 
 function Review({ draft }: { draft: Draft }) {
-  const { id, post, act, busy } = usePostFrame();
+  const { id, post, act, busy, problem } = usePostFrame();
   const { data: status } = useStatus();
-  const [picked, setPicked] = useState<number | null>(null);
-  const [editing, setEditing] = useState(() => keptEdit(id) !== null);
+  const [menu, setMenu] = useState<"" | "mouse" | "keys">("");
+  const [asked, setAsked] = useState(false);
+  const [listed, setListed] = useState(false);
   const paper = useRef<HTMLDivElement>(null);
+  const published = post.run.state === "published";
   const yourTurn = post.wants === "review" && !busy;
-  const max = status?.max_chars ?? 1300;
-  const firstOpen = draft.open[0];
 
-  // After every change the next open claim is shown
-  useEffect(() => setPicked(firstOpen === undefined ? null : firstOpen - 1), [draft.text, firstOpen]);
+  const onKey = (key: Key) => ({ check, undo, redo, menu: () => setMenu("keys") })[key]();
+  const typing = useTyping(id, draft, !published, onKey);
+  const { desk, changed, old } = typing;
+  const { sentences, words } = desk.place;
+  const ready = yourTurn && !changed;
 
-  const tell = (reply: object) => act("reply", { shown: draft.text, ...reply });
-  const pick = (i: number, from: "text" | "note") => {
-    setPicked(i);
-    const other = document.getElementById(from === "text" ? `note-${i}` : `claim-${i}`);
-    other?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  const tell = (reply: Reply) => typing.send(reply, () => act("reply", { shown: draft.text, ...reply }));
+  function check() {
+    if (changed && !old && yourTurn && desk.text.trim()) void tell({ do: "edit", text: desk.text });
+  }
+  // Typing first, then the versions
+  function undo() {
+    if (desk.canUndo) desk.editor!.commands.undo();
+    else if (ready && draft.can_undo) void tell({ do: "undo" });
+  }
+  function redo() {
+    if (desk.canRedo) desk.editor!.commands.redo();
+    else if (ready && draft.can_redo) void tell({ do: "redo" });
+  }
+
+  const focusText = () => desk.editor?.view.focus();
+  const ask = async (how: How, more: Partial<Asked> = {}) => {
+    setMenu("");
+    setAsked(true);
+    const request = { how, sentences: sentences.map((i) => i + 1), words, ask: "", why: "", ...more };
+    return act("suggest", { ...request, text: desk.text, shown: draft.text });
   };
-  const next = () => {
-    const after = draft.open.find((n) => n - 1 > (picked ?? -1)) ?? firstOpen;
-    if (after) pick(after - 1, "text");
+  const use = (picks: Pick[], sentence: number) => {
+    desk.select(desk.marked[sentence]?.from ?? 0);
+    void tell({ do: "accept", suggestion: post.suggestion!.id, picks, text: desk.text });
+    focusText();
   };
-  const closeEditor = () => {
-    keepEdit(id, null);
-    setEditing(false);
-    setTimeout(() => paper.current?.focus()); // or the keyboard would start at the top again
+  const drop = (change?: number) => {
+    void act(change === undefined ? "suggest" : `suggest?change=${change}`, undefined, "DELETE");
+    focusText();
   };
+  const again = () => {
+    const { how, sentences, words, ask: said, why } = post.suggestion!.request;
+    // The sentence may have another number by now
+    const spot = desk.marked.findIndex((s) => s.text === post.suggestion!.changes[0]?.old);
+    void ask(how, { sentences: sentences.length === 1 && spot >= 0 ? [spot + 1] : sentences, words, ask: said, why });
+  };
+  const go = (claim: number) => {
+    const at = desk.marked.findIndex((s) => s.claim === claim);
+    if (at < 0) return;
+    desk.select(desk.marked[at]!.from);
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    paper.current!.querySelector(`[data-sentence="${at}"]`)?.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
+  };
+
+  // While the person is not in the text, the next open sentence is shown
+  const first = draft.open[0];
+  useEffect(() => {
+    if (desk.editor && first !== undefined && !changed && !desk.editor.view.hasFocus()) go(first - 1);
+  }, [desk.editor, draft.text, first]);
+  useEffect(() => setMenu(""), [desk.text]);
+
+  const at = sentences[0] ?? -1;
+  const claim = desk.marked[at]?.claim ?? -1;
+  const next = draft.open.find((n) => n - 1 > claim) ?? first;
   const checking = draft.claims.filter((c) => c.kind !== "other" && !c.result).length;
-  const ready = draft.claims.length > 0 && checking === 0 && post.doing !== "running";
+  const checked = draft.claims.length > 0 && checking === 0 && post.doing !== "running";
+  const max = status?.max_chars ?? 1300;
+  const length = desk.text.trim().length;
+  const cards = post.suggestion && {
+    suggestion: post.suggestion, desk, disabled: !yourTurn || old, onUse: use, onDrop: drop, onAgain: again,
+  };
 
   return (
     <>
       <PostHeader>
         <span className="quiet" role="status">
-          {checking > 0 ? `${count(checking, "claim")} still to check`
-            : !ready ? "The claims are being checked"
+          {changed ? "Your changes are not checked yet"
+            : checking > 0 ? `${count(checking, "claim")} still to check`
+            : !checked ? "The claims are being checked"
             : draft.open.length > 0 ? `${count(draft.open.length, "claim")} to settle before you can publish`
             : draft.names.length > 0 ? "A private name is in the text" : "Every claim is settled"}
         </span>
-        {draft.open.length > 0 && ready && <button className="button" onClick={next}>Go to next claim</button>}
-        {draft.open.length === 0 && ready && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
+        {changed && <button className="button main" disabled={!yourTurn || old || !desk.text.trim()} onClick={check}>Check the changes</button>}
+        {!changed && checked && next !== undefined && <button className="button" onClick={() => { go(next - 1); focusText(); }}>Go to next claim</button>}
+        {!changed && checked && next === undefined && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
       </PostHeader>
       <div className="width stack">
         <div>
           <Title>{post.run.idea}</Title>
-          <p className="lead" style={draft.text.length > max ? { color: "var(--wrong-ink)" } : undefined}>
-            LinkedIn post, {draft.text.length} characters{draft.text.length > max ? `. Aim for less than ${max}` : ""}. Select a sentence to see why it has its color.
+          <p className="lead" style={length > max ? { color: "var(--wrong-ink)" } : undefined}>
+            LinkedIn post, {length} characters{length > max ? `. Aim for less than ${max}` : ""}. Type in it, or click a sentence to see where it comes from and to change it.
           </p>
         </div>
-        <AgentNow />
-        <Problem>{draft.not_changed}</Problem>
+        <Problem>{problem}</Problem>
         <Problems draft={draft} />
         {draft.names.map((name) => (
           <div className="problem row" key={name}>
             <span><b>{name}</b> is on your private list and stands in the text or its sources.</span>
-            <button className="button" disabled={!yourTurn} onClick={() => void tell({ do: "allow_name", name })}>Allow it in this post</button>
+            <button className="button" disabled={!ready} onClick={() => void tell({ do: "allow_name", name })}>Allow it in this post</button>
           </div>
         ))}
-        {editing ? (
-          <Editor draft={draft} disabled={!yourTurn} onSave={(edit) => tell({ do: "edit", ...edit })} onClose={closeEditor} />
-        ) : (
-          <div className="columns" style={{ marginTop: 0 }}>
-            <div className="paper" ref={paper} tabIndex={-1}>
-              {paragraphs(draft.text, draft.claims).map((pieces, p) => (
-                <p key={p}>
-                  {pieces.map((piece, i) => {
-                    if (piece.claim === undefined) return <span key={i}>{piece.text}</span>;
-                    const n = piece.claim;
-                    const claim = draft.claims[n]!;
-                    return (
-                      <span
-                        key={i} id={`claim-${n}`} role="button" tabIndex={0} aria-pressed={picked === n}
-                        className={`claim ${look(claim).color}`} data-claim={n} title={claim.result ?? "Not checked yet"}
-                        onClick={() => pick(n, "text")}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter" && e.key !== " ") return;
-                          e.preventDefault();
-                          pick(n, "text");
-                        }}
-                      >{piece.text}</span>
-                    );
-                  })}
-                </p>
-              ))}
-            </div>
-            <Notes draft={draft} picked={picked} paper={paper} tested={status?.model.tested ?? true} disabled={!yourTurn} onPick={(i) => pick(i, "note")} tell={tell} />
+        {old && (
+          <div className="problem row" role="alert">
+            <span>This post was changed in another window while you were typing.</span>
+            <button className="button" onClick={typing.keepMine}>Keep my text</button>
+            <button className="button" onClick={typing.throwAway}>Take the other one</button>
           </div>
         )}
-        {!editing && <Bar draft={draft} picked={picked} disabled={!yourTurn} tell={tell} onEdit={() => setEditing(true)} onNobody={() => setPicked(null)} />}
+        {cards && <Strip {...cards} />}
+        <div className="columns" style={{ marginTop: 0 }}>
+          <div
+            className="paper" ref={paper}
+            onMouseUp={(e) => { if (!published && desk.host.current!.contains(e.target as Node)) setMenu("mouse"); }}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(""); }}
+          >
+            <div ref={desk.host} />
+            {menu && at >= 0 && (
+              <Menu
+                key={sentences.join()} ways={sentences.length === 1 ? (draft.ways[claim] ?? ALWAYS) : ALWAYS} several={sentences.length > 1} words={words}
+                below={sentences.at(-1)!} paper={paper} disabled={!yourTurn || old} focus={menu === "keys"}
+                onAsk={(how, more) => void ask(how, more)} onClose={() => { setMenu(""); focusText(); }}
+              />
+            )}
+            {cards && desk.editor && <Cards {...cards} paper={paper} focus={asked} onClose={focusText} />}
+          </div>
+          <div className="side-notes stack">
+            <AgentNow quiet />
+            <Side draft={draft} sentence={desk.marked[at]?.text ?? ""} number={claim} tested={status?.model.tested ?? true} disabled={!ready} tell={(reply) => void tell(reply)} onGo={(n) => { go(n); focusText(); }} />
+          </div>
+        </div>
+        {!published && (
+          <Bar draft={draft} desk={desk} disabled={!yourTurn || old} ready={ready} onAsk={(how, said) => ask(how, { sentences: [], words: "", ask: said })} onOpening={(number) => void tell({ do: "open_with", number })} onUndo={undo} onRedo={redo} onThrowAway={changed ? typing.throwAway : undefined} onVersions={() => setListed(true)} />
+        )}
+        {listed && <Versions id={id} draft={draft} disabled={!ready} why={changed ? "Check your changes or throw them away first." : ""} onRestore={(version) => void tell({ do: "restore", version })} onClose={() => setListed(false)} />}
       </div>
     </>
   );
+}
+
+/** The text field, and what was typed in it since the text was saved. */
+function useTyping(id: string, draft: Draft, editable: boolean, onKey: (key: Key) => void) {
+  const [kept] = useState(() => (editable ? keptTyping(id) : null));
+  const [base, setBase] = useState(kept?.shown ?? draft.text); // the saved text the typing began with
+  const wrote = useRef(kept !== null);
+  const sent = useRef<{ text: string; edit: boolean } | null>(null);
+  const desk = useDesk({ text: kept?.text ?? draft.text, claims: draft.claims, editable, onKey });
+  const text = desk.text.trim();
+  const changed = text !== draft.text;
+
+  const take = () => {
+    desk.take(draft.text);
+    setBase(draft.text);
+  };
+  useLayoutEffect(() => {
+    if (draft.text === base) return;
+    if (!changed || (sent.current?.edit && text !== base)) setBase(draft.text); // typed on after it was sent
+    else if (text === base || text === sent.current?.text) take();
+    // Otherwise another window was faster, and the person decides
+  }, [draft.text, desk.editor]);
+
+  useEffect(() => {
+    if (changed) keepTyping(id, { text: desk.text, shown: base });
+    else if (wrote.current) keepTyping(id, null);
+    wrote.current = changed;
+  }, [id, changed, desk.text, base]);
+
+  return {
+    desk, changed,
+    old: changed && base !== draft.text,
+    keepMine: () => setBase(draft.text),
+    throwAway: take,
+    async send<T>(reply: Reply, go: () => Promise<T | null>) {
+      sent.current = { text, edit: reply.do === "edit" };
+      const done = await go();
+      if (!done) sent.current = null;
+      return done;
+    },
+  };
 }
 
 function Problems({ draft }: { draft: Draft }) {
@@ -135,213 +222,59 @@ function Problems({ draft }: { draft: Draft }) {
   if (problems.length === 0) return null;
   return (
     <details className="card">
-      <summary>{count(problems.length, "note")} about the draft as the agent wrote it</summary>
+      <summary>{count(problems.length, "note")} about the text</summary>
       <ul className="stack small">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
     </details>
   );
 }
 
-interface NotesProps {
-  draft: Draft;
-  picked: number | null;
-  paper: React.RefObject<HTMLDivElement | null>;
-  tested: boolean;
-  disabled: boolean;
-  onPick: (i: number) => void;
-  tell: (reply: object) => Promise<unknown>;
-}
-
-/** One note for each checked sentence, as near to it as the other notes allow. */
-function Notes({ draft, picked, paper, tested, disabled, onPick, tell }: NotesProps) {
-  const list = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const place = () => {
-      if (!paper.current || !list.current) return;
-      const top = paper.current.getBoundingClientRect().top;
-      let end = 0;
-      for (const note of list.current.querySelectorAll<HTMLElement>("[data-note]")) {
-        const claim = paper.current.querySelector(`[data-claim="${note.dataset.note}"]`);
-        const wanted = claim ? claim.getBoundingClientRect().top - top - end : 0;
-        const gap = Math.max(end ? 12 : 0, Math.round(wanted));
-        note.style.marginTop = `${gap}px`;
-        end += gap + note.offsetHeight;
-      }
-    };
-    place();
-    const watch = new ResizeObserver(place);
-    if (paper.current) watch.observe(paper.current);
-    return () => watch.disconnect();
-  }, [draft, picked, paper]);
-
-  return (
-    <div ref={list} role="group" aria-label="What was found for each sentence">
-      {draft.claims.map((claim, i) =>
-        claim.kind === "other" ? null : (
-          <Note key={i} number={i} claim={claim} titles={draft.titles} open={picked === i} tested={tested} disabled={disabled} onPick={() => onPick(i)} tell={tell} />
-        ),
-      )}
-    </div>
-  );
-}
-
-interface NoteProps {
-  number: number;
-  claim: Claim;
-  titles: Record<string, string>;
-  open: boolean;
-  tested: boolean;
-  disabled: boolean;
-  onPick: () => void;
-  tell: (reply: object) => Promise<unknown>;
-}
-
-function Note({ number, claim, titles, open, tested, disabled, onPick, tell }: NoteProps) {
-  const { color, icon } = look(claim);
-  const unsettled = !claim.settled && claim.result !== null && claim.result !== "Supported" && claim.result !== "Your words";
-  const word = claim.result === "Supported" && !tested && !claim.settled ? "Looks supported, read the quote" : (claim.result ?? "Checking");
-  return (
-    <article id={`note-${number}`} data-note={number} className={`note on-color ${color} ${open ? "picked" : ""}`}>
-      <button aria-expanded={open} onClick={onPick}>
-        <span className="sentence">{claim.text}</span>
-        <span className="result"><Icon name={icon} size={17} />{word}</span>
-        {claim.settled ? <span>{SETTLED[claim.settled]}{claim.note ? `: ${claim.note}` : ""}</span> : claim.reason && (open || unsettled) ? <span>{claim.reason}</span> : null}
-        {!open && !unsettled && !claim.settled && claim.quotes[0] && <span>{from(claim, titles)}</span>}
-      </button>
-      {open && (
-        <div className="more">
-          {claim.quotes.slice(0, 4).map((q, i) => (
-            <figure key={i}>
-              <blockquote>{q.text}</blockquote>
-              <figcaption><cite>{q.source_id === "you" ? "What you said" : titles[q.source_id]}{q.page && q.source_id !== "you" ? `, page ${q.page}` : ""}</cite></figcaption>
-            </figure>
-          ))}
-          {unsettled && <Settle key={claim.before + claim.text} claim={claim} number={number + 1} disabled={disabled} tell={tell} />}
-        </div>
-      )}
-    </article>
-  );
-}
-
-const from = (claim: Claim, titles: Record<string, string>) => {
-  const id = claim.quotes[0]!.source_id;
-  return id === "you" ? "From what you said" : titles[id];
-};
-
-function Settle({ claim, number, disabled, tell }: { claim: Claim; number: number; disabled: boolean; tell: (reply: object) => Promise<unknown> }) {
-  const [proving, setProving] = useState(false);
-  const [note, setNote] = useState("");
-  const settle = (how: string, more = {}) => void tell({ do: "settle", claim: number, how, ...more });
-  const own = claim.kind === "own";
-  if (proving) {
-    return (
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); settle("checked", { note }); }}>
-        <label className="field">
-          <span>How do you know it is true?</span>
-          <input className="input" autoFocus required value={note} onChange={(e) => setNote(e.target.value)} placeholder="A reason or a link" />
-        </label>
-        <div className="row">
-          <button className="button main" disabled={disabled || !note.trim()}>Save</button>
-          <button type="button" className="button" onClick={() => setProving(false)}>Back</button>
-        </div>
-      </form>
-    );
-  }
-  return (
-    <div className="row">
-      {claim.result === "Couldn't check" && <button className="button main" disabled={disabled} onClick={() => void tell({ do: "check_again" })}>Check again</button>}
-      {claim.quotes.length > 0 && (
-        <button className="button main" disabled={disabled} onClick={() => settle("source")}>{claim.quotes[0]!.source_id === "you" ? "Use what I said" : "Use the source's words"}</button>
-      )}
-      {own ? (
-        <button className="button" disabled={disabled} onClick={() => settle("checked")}>It is true</button>
-      ) : (
-        <button className="button" disabled={disabled} onClick={() => setProving(true)}>I checked this myself</button>
-      )}
-      <button className="button" disabled={disabled} onClick={() => settle("guess")}>Say it's my guess</button>
-      <button className="button" disabled={disabled} onClick={() => settle("remove")}>Remove it</button>
-    </div>
-  );
-}
-
-interface Edit {
-  text: string;
-  shown: string; // the text it began with. The server refuses it if that is not the newest
-}
-
-const keptEdit = (id: string): Edit | null => JSON.parse(sessionStorage.getItem(`edit-${id}`) ?? "null");
-const keepEdit = (id: string, edit: Edit | null) =>
-  edit ? sessionStorage.setItem(`edit-${id}`, JSON.stringify(edit)) : sessionStorage.removeItem(`edit-${id}`);
-
-/** What is typed here is kept until it is saved or left, also when another screen is opened. */
-function Editor({ draft, disabled, onSave, onClose }: { draft: Draft; disabled: boolean; onSave: (edit: Edit) => Promise<unknown>; onClose: () => void }) {
-  const { id } = usePostFrame();
-  const [edit, setEdit] = useState(() => keptEdit(id) ?? { text: draft.text, shown: draft.text });
-  const { text } = edit;
-  const old = edit.shown !== draft.text;
-  const type = (text: string) => {
-    setEdit({ ...edit, text });
-    keepEdit(id, { ...edit, text });
-  };
-  return (
-    <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await onSave(edit)) onClose(); }}>
-      {old && <p className="problem">The post was changed while you were editing. Copy what you want to keep, choose "Leave it as it was", and edit the new text.</p>}
-      <div className="paper"><textarea autoFocus aria-label="The text of the post" value={text} onChange={(e) => type(e.target.value)} /></div>
-      <div className="row">
-        <button className="button main" disabled={disabled || old || !text.trim()}>Save and check</button>
-        <button type="button" className="button" onClick={onClose}>Leave it as it was</button>
-        <span className="quiet">{text.trim().length} characters. Only sentences you change are checked again.</span>
-      </div>
-    </form>
-  );
-}
-
 interface BarProps {
   draft: Draft;
-  picked: number | null;
+  desk: Desk;
   disabled: boolean;
-  tell: (reply: object) => Promise<unknown>;
-  onEdit: () => void;
-  onNobody: () => void;
+  ready: boolean; // nothing typed that was not checked
+  onAsk: (how: How, ask: string) => Promise<unknown>;
+  onOpening: (number: number) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onThrowAway?: () => void;
+  onVersions: () => void;
 }
 
-function Bar({ draft, picked, disabled, tell, onEdit, onNobody }: BarProps) {
+/** What concerns the whole post. */
+function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, onThrowAway, onVersions }: BarProps) {
   const { id } = usePostFrame();
   const [ask, setAsk] = useState("");
-  const chosen = picked === null ? undefined : draft.claims[picked];
-  const at = draft.openings.indexOf(draft.opening);
-  const canTurn = draft.openings.length > 1 && at >= 0 && draft.text.startsWith(draft.opening);
-  const turn = (by: number) => void tell({ do: "open_with", number: ((at + by + draft.openings.length) % draft.openings.length) + 1 });
-  const asked = useRef(false);
+  const { openings } = draft;
+  const at = openings.indexOf(draft.opening);
+  const canTurn = openings.length > 1 && at >= 0 && draft.text.startsWith(draft.opening);
+  const turn = (by: number) => onOpening(((at + by + openings.length) % openings.length) + 1);
   const change = async (event: FormEvent) => {
     event.preventDefault();
-    asked.current = true;
-    if (!(await tell({ do: "change", ask, claim: chosen ? picked! + 1 : 0 }))) asked.current = false;
+    if (await onAsk("ask", ask.trim())) setAsk(""); // it stays if nothing came of it
   };
-  // The request goes away when it was done. If it could not be done, it stays
-  useEffect(() => {
-    if (asked.current) setAsk("");
-    asked.current = false;
-  }, [draft.text]);
   return (
-    <section className="bar" aria-label="Change the draft">
-      {chosen && (
-        <p className="about"><span>A change is only for: {chosen.text}</span>
-          <button className="link" onClick={onNobody}>Whole post</button></p>
-      )}
+    <section className="bar" aria-label="Change the whole post">
       <form onSubmit={change}>
-        <input aria-label="Ask for a change" placeholder={chosen ? "Ask for a change of this sentence" : "Ask for a change"} maxLength={500} value={ask} onChange={(e) => setAsk(e.target.value)} />
-        {ask.trim() && <button className="button main" disabled={disabled}>Change it</button>}
+        <input aria-label="Ask for a change of the whole post" placeholder="Ask for a change of the whole post" maxLength={500} value={ask} onChange={(e) => setAsk(e.target.value)} />
+        {ask.trim() ? <button className="button main" disabled={disabled}>Write it</button> : (
+          <>
+            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("shorter", "")}>Make it shorter</button>
+            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("plainer", "")}>Use plainer words</button>
+          </>
+        )}
       </form>
       {canTurn && (
-        <span className="row" style={{ gap: 0, flexWrap: "nowrap" }}>
-          <button className="icon-button" aria-label="Previous opening" disabled={disabled} onClick={() => turn(-1)}><Icon name="left" /></button>
-          <span role="status">Opening {at + 1} of {draft.openings.length}</span>
-          <button className="icon-button" aria-label="Next opening" disabled={disabled} onClick={() => turn(1)}><Icon name="right" /></button>
+        <span className="turn">
+          <button className="icon-button" aria-label="Previous opening" disabled={!ready} onClick={() => turn(-1)}><Icon name="left" /></button>
+          <span role="status">Opening {at + 1} of {openings.length}</span>
+          <button className="icon-button" aria-label="Next opening" disabled={!ready} onClick={() => turn(1)}><Icon name="right" /></button>
         </span>
       )}
-      <button className="button" disabled={disabled || !draft.can_undo} onClick={() => void tell({ do: "undo" })}>Undo</button>
-      <button className="button" disabled={disabled} onClick={onEdit}>Edit the text</button>
+      <button className="button" disabled={!desk.canUndo && !(ready && draft.can_undo)} onClick={onUndo}>Undo</button>
+      <button className="button" disabled={!desk.canRedo && !(ready && draft.can_redo)} onClick={onRedo}>Redo</button>
+      {onThrowAway && <button className="button" onClick={onThrowAway}>Throw my changes away</button>}
+      <button className="button" onClick={onVersions}>{count(draft.versions.length, "version")}</button>
       <Link className="button" to={`/activity/${id}`}>Show what the agent did</Link>
     </section>
   );

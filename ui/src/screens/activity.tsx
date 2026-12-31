@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import { type FullStep, type Step, useAct, useLive, usePost, usePosts, useStep, useSteps } from "../api";
+import { type FullStep, type Step, useAct, useLive, usePost, usePosts, useStep, useSteps, workOf } from "../api";
 import { Now, Problem, StepIcon, Title } from "../parts";
 import { count, readable, seconds } from "../text";
 
@@ -36,7 +36,7 @@ const took = (s: Step) => (s.ended ?? s.started) - s.started;
 function Steps({ id }: { id: string }) {
   const { data: post, error } = usePost(id);
   const { data: steps = [] } = useSteps(id);
-  const live = useLive(id, post?.doing === "running");
+  const live = useLive(id, workOf(post));
   const { act, problem } = useAct(id);
   const [picked, setPicked] = useState<number | null>(null);
   // Until the person picks one, the newest step is shown

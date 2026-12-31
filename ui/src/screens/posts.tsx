@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { call, type Doing, type Run, usePosts, useStatus } from "../api";
 import { Icon } from "../icons";
+import { keepTyping } from "../editor/typing";
 import { Confirm, Problem, Title } from "../parts";
 import { day } from "../text";
 
@@ -25,6 +26,7 @@ export function Posts() {
   const remove = async (run: Run) => {
     try {
       await call("DELETE", `/posts/${run.id}`);
+      keepTyping(run.id, null);
       setProblem("");
     } catch (e) {
       setProblem((e as Error).message);

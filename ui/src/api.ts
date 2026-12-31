@@ -41,12 +41,64 @@ export interface Draft {
   names: string[];
   why_not: string[];
   problems: string[];
-  not_changed: string;
+  ways: How[][]; // for each claim, what fits first
+  version: number;
+  versions: { number: number; parent: number; what: string; created: number }[];
   sources: { title: string; url: string }[];
   titles: Record<string, string>;
   cite: "end" | "comment" | "none";
   approved: boolean;
   can_undo: boolean;
+  can_redo: boolean;
+}
+
+/** A decision of the person. */
+export type Reply = { do: string; [more: string]: unknown };
+
+export type How = "source" | "said" | "view" | "shorter" | "plainer" | "ask";
+
+/** What was asked for. The numbers are the sentences of `text`, and none means all. */
+export interface Asked {
+  how: How;
+  sentences: number[];
+  text: string;
+  shown: string;
+  words: string;
+  ask: string;
+  why: string;
+}
+
+export interface Version {
+  text: string; // empty to take the sentence out
+  state: "checking" | "fits" | "look" | "unsure";
+  reason: string;
+  added: string;
+}
+
+export interface Change {
+  number: number;
+  old: string;
+  nth: number;
+  of: number;
+  versions: Version[];
+  done: boolean;
+}
+
+/** New versions that stand next to the text until the person takes one. */
+export interface Suggestion {
+  id: string;
+  request: Asked;
+  state: "writing" | "checking" | "ready" | "failed";
+  problem: string;
+  changes: Change[];
+}
+
+/** What the agent works on now, or nothing. Everything new has another name. */
+export function workOf(post: Post | undefined): string {
+  if (!post) return "";
+  if (post.doing === "running") return "the post";
+  const { suggestion } = post;
+  return suggestion?.state === "writing" || suggestion?.state === "checking" ? suggestion.id : "";
 }
 
 export interface Post {
@@ -59,6 +111,7 @@ export interface Post {
   sources: { id: string; title: string; url: string; own: boolean; why?: string }[];
   blocked: string[];
   post: Draft | null;
+  suggestion: Suggestion | null;
 }
 
 export interface Step {
@@ -143,12 +196,13 @@ export const useStatus = () =>
     refetchInterval: (q) => (q.state.data?.search.busy ? 1500 : false),
   });
 
-/** Follows a run while the agent works. Gives the text the model is writing now. */
-export function useLive(id: string, running: boolean): string {
+/** Follows a run while the agent works. Gives the text the model is writing now.
+ * `work` names what it works on, so that something new is followed from its beginning. */
+export function useLive(id: string, work: string): string {
   const [text, setText] = useState("");
   const client = useQueryClient();
   useEffect(() => {
-    if (!running) return;
+    if (!work) return;
     const events = new EventSource(`/api/posts/${id}/live`);
     const refresh = () => {
       for (const key of ["post", "steps"]) void client.invalidateQueries({ queryKey: [key, id] });
@@ -167,7 +221,7 @@ export function useLive(id: string, running: boolean): string {
       events.close();
       setText("");
     };
-  }, [id, running, client]);
+  }, [id, work, client]);
   return text;
 }
 
@@ -176,11 +230,11 @@ export function useAct(id: string) {
   const client = useQueryClient();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  async function act(path: string, body?: unknown): Promise<Post | null> {
+  async function act(path: string, body?: unknown, method = "POST"): Promise<Post | null> {
     setBusy(true);
     setProblem("");
     try {
-      const post = await call<Post>("POST", `/posts/${id}/${path}`, body);
+      const post = await call<Post>(method, `/posts/${id}/${path}`, body);
       if (post.run) client.setQueryData(["post", id], post);
       void client.invalidateQueries({ queryKey: ["steps", id] });
       void client.invalidateQueries({ queryKey: ["posts"] });

@@ -4,6 +4,7 @@ import type { Draft } from "../api";
 import { Icon } from "../icons";
 import { Title } from "../parts";
 import { copyText } from "../copy";
+import { isUnsaved } from "../editor/typing";
 import { count, day } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
@@ -23,6 +24,7 @@ function LastLook({ draft }: { draft: Draft }) {
   const [copied, setCopied] = useState("");
   const yourTurn = post.wants === "review" && !busy;
   const published = post.run.state === "published";
+  const unsaved = !published && isUnsaved(post.run.id, draft);
   const tell = (reply: object) => act("reply", { ...reply, shown: draft.text });
 
   const copy = async (text: string, what: string) => {
@@ -51,18 +53,19 @@ function LastLook({ draft }: { draft: Draft }) {
                 ))}
               </fieldset>
             )}
+            {unsaved && <p className="problem">You typed something that is not checked yet. <Link to="../draft" relative="path">Check it or throw it away</Link> first.</p>}
             {!draft.approved && (
               <>
                 {draft.why_not.length > 0 && <p><Link to="../draft" relative="path">Go back to the draft</Link> to settle what is open.</p>}
-                <button className="button main wide" disabled={!yourTurn || draft.why_not.length > 0} onClick={() => { setCopied(""); void tell({ do: "approve" }); }}>Approve this text</button>
+                <button className="button main wide" disabled={!yourTurn || draft.why_not.length > 0 || unsaved} onClick={() => { setCopied(""); void tell({ do: "approve" }); }}>Approve this text</button>
                 <p className="small quiet">Approving publishes nothing. It holds this exact text, and any change asks you again.</p>
               </>
             )}
             {draft.approved && (
               <>
                 {draft.names.length > 0 && <p className="problem">A name you added to your private list since then is in this text: {draft.names.join(", ")}</p>}
-                <button className="button main wide" disabled={draft.names.length > 0} onClick={() => void copy(draft.final, "post")}>Copy the post</button>
-                {draft.comment && <button className="button wide" disabled={draft.names.length > 0} onClick={() => void copy(draft.comment, "comment")}>Copy the sources for the comment</button>}
+                <button className="button main wide" disabled={draft.names.length > 0 || unsaved} onClick={() => void copy(draft.final, "post")}>Copy the post</button>
+                {draft.comment && <button className="button wide" disabled={draft.names.length > 0 || unsaved} onClick={() => void copy(draft.comment, "comment")}>Copy the sources for the comment</button>}
                 <p role="status">
                   {copied === "post" && <>Copied. <a href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noreferrer">Open LinkedIn</a> and paste it.</>}
                   {copied === "comment" && "Copied. Paste it as the first comment."}
@@ -104,7 +107,7 @@ function Checks({ draft }: { draft: Draft }) {
   const parts = [
     [n((c) => c.result === "Supported"), "with a source"],
     [n((c) => c.result === "Your words" && c.settled !== "guess"), "in your words"],
-    [n((c) => c.settled === "guess"), "marked as a guess"],
+    [n((c) => c.settled === "guess"), "as your view"],
     [n((c) => c.settled === "checked"), "checked by you"],
   ].filter(([many]) => many);
   const rows = [

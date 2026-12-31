@@ -1,7 +1,7 @@
 /** The frame of one post: it loads the post, follows the agent, and shows the four steps. */
 import type { ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useOutletContext, useParams } from "react-router";
-import { type Post, type Step, useAct, useLive, usePost, useSteps } from "../api";
+import { type Post, type Step, useAct, useLive, usePost, useSteps, workOf } from "../api";
 import { Now, Problem, Title } from "../parts";
 
 interface Context {
@@ -25,7 +25,7 @@ export function PostFrame() {
 function Frame({ id }: { id: string }) {
   const { data: post, error } = usePost(id);
   const { data: steps } = useSteps(id);
-  const live = useLive(id, post?.doing === "running");
+  const live = useLive(id, workOf(post));
   const { act, problem, busy } = useAct(id);
   if (!post) {
     return (
@@ -72,11 +72,11 @@ export function PostHeader({ children }: { children?: ReactNode }) {
   );
 }
 
-export function AgentNow() {
+export function AgentNow({ quiet = false }: { quiet?: boolean }) {
   const { id, post, steps, act, problem, gone } = usePostFrame();
   return (
     <>
-      <Problem>{problem}</Problem>
+      {!quiet && <Problem>{problem}</Problem>}
       {!gone && (
         <Now
           id={id} doing={post.doing} note={post.run.note} steps={steps}

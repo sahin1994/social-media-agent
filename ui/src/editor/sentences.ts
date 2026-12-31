@@ -74,3 +74,23 @@ export function mark(text: string, claims: Pick<Claim, "text" | "before">[]): Ma
   });
   return marked;
 }
+
+/** A sentence as it was, and which one of several equal ones. */
+export interface Old {
+  old: string;
+  nth: number;
+  of: number;
+}
+
+export function oldOf(text: string, number: number): Old {
+  const all = split(text).map((s) => s.text);
+  const old = all[number - 1] ?? "";
+  const same = (list: string[]) => list.filter((s) => s === old).length;
+  return { old, nth: same(all.slice(0, number)), of: same(all) };
+}
+
+/** Where it stands now, or -1. Nothing is ever put in a place that only looks like it. */
+export function placeOf(now: Sentence[], { old, nth, of }: Old): number {
+  const all = now.flatMap((s, i) => (s.text === old ? [i] : []));
+  return all.length === of ? (all[nth - 1] ?? -1) : -1;
+}
