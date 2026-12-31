@@ -98,13 +98,18 @@ def check_own_words(sentence: str, words: Source, model: Model, context: str = "
         verdict=Verdict.DOESNT_MATCH,
         reason=f"You didn't say this{f': {new}' if new else ''}",
         quotes=quotes,
-        difference=new,
+        difference=new or _all_new(answer.new_words, sentence),
     )
 
 
 def is_about_self(sentence: str) -> bool:
     """It tells something about the person, and not only what they think of something else."""
     return speaks_of_self(_VIEW.sub("", sentence))
+
+
+def _all_new(named: str, sentence: str) -> str:
+    whole = sentence.strip(" .,\"'").lower()
+    return sentence if whole and whole in named.lower() else ""
 
 
 def _new_words(named: str, sentence: str) -> str:

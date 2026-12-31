@@ -7,11 +7,11 @@ from social_agent.review import (
     Post,
     ReplyError,
     apply,
-    changed_by_model,
     final_text,
     sources_text,
     why_not,
 )
+from social_agent.suggest import Change, Request, Suggestion, Version
 
 TEXT = "Fixes come back. It hurts.\n\nIn a study, 62% failed. Ask me."
 QUOTE = Quote(text="62% of failed runs repeated a fix.", source_id="s1", page=3)
@@ -34,8 +34,8 @@ BAD = {"In a study, 62% failed.": Verdict.DOESNT_MATCH}
 SOURCES = [{"title": "The study", "url": "https://example.com/study"}]
 
 
-def do(p, names=(), sources=(), **reply):
-    return apply(p, reply, list(names), {"s1": "The study"}, sources)
+def do(p, names=(), sources=(), made=None, **reply):
+    return apply(p, reply, list(names), sources, made)
 
 
 def with_quote(quote=QUOTE):
@@ -74,27 +74,6 @@ def test_another_opening():
     edited = do(post(), do="edit", text="My own start. It hurts.")
     with pytest.raises(ReplyError, match="by hand"):
         do(edited, do="open_with", number=2)
-
-
-def test_settle_with_the_words_of_the_source():
-    done = do(with_quote(), do="settle", claim=3, how="source")
-    words = 'According to "The study": "62% of failed runs repeated a fix".'
-    assert words in done.text
-    [new] = [c for c in done.claims if c.text == words]
-    assert (new.result, new.settled, new.quotes) == (Verdict.SUPPORTED, "source", [QUOTE])
-
-
-def test_settle_with_what_the_person_really_said():
-    mine = Quote(text="I saw it once.", source_id="you", page=2)
-    done = do(with_quote(mine), do="settle", claim=3, how="source")
-    assert "I saw it once. Ask me." in done.text
-    assert done.claims[-1].result == Verdict.YOUR_WORDS
-
-
-def test_settle_as_a_guess_shows_it_to_the_reader():
-    done = do(post(results=BAD), do="settle", claim=3, how="guess")
-    assert "My guess: In a study, 62% failed. Ask me." in done.text
-    assert done.claims[-1].result == Verdict.YOUR_WORDS
 
 
 @pytest.mark.parametrize(
@@ -158,13 +137,14 @@ def test_a_private_name_stops_the_approval_until_it_is_allowed():
         {"do": "settle", "claim": 1, "how": "remove"},
         {"do": "settle", "claim": 3, "how": "source"},
         {"do": "settle", "claim": 3, "how": "magic"},
+        {"do": "accept", "suggestion": "x", "picks": [[0, 0]]},
         {"do": "allow_name", "name": "Nobody"},
     ],
 )
 def test_a_reply_that_makes_no_sense_changes_nothing(reply):
     p = post(results=BAD)
     with pytest.raises(ReplyError):
-        apply(p, reply, [], {})
+        apply(p, reply, [])
     assert p == post(results=BAD)
 
 
@@ -228,7 +208,10 @@ def test_a_sentence_of_the_model_that_is_put_back_by_hand_is_not_theirs():
 def test_a_request_that_repeats_a_sentence_of_the_draft_does_not_make_it_theirs():
     p = post(text=f"Fixes come back. {INVENTED}")
     ask = f'I never said "{INVENTED}" {INVENTED} It was in May.'
-    typed = changed_by_model(p, ask, "Fixes come back.").typed
+    asked = Request(how="ask", sentences=[2], ask=ask, text=p.text, shown=p.text)
+    change = Change(number=2, old=INVENTED, versions=[Version(text="")])
+    made = Suggestion(id="x", request=asked, changes=[change])
+    typed = do(p, made=made, do="accept", suggestion="x", picks=[[0, 0]]).typed
     assert "fourty" not in " ".join(typed)
     assert "It was in May." in " ".join(typed)
 

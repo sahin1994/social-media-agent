@@ -25,6 +25,8 @@ from social_agent.profile import ProfileError, load_profile, save_profile
 from social_agent.record import about
 from social_agent.review import ReplyError
 from social_agent.store import Busy, NoRun, SavedStep
+from social_agent.suggest import Request as SuggestionRequest
+from social_agent.suggest import Suggestion
 from social_agent.worker import Worker
 from social_agent.writing import MAX_CHARS
 
@@ -196,11 +198,18 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
     @app.get("/api/posts/{id}")
     def look(id: str) -> dict[str, Any]:
         working = worker.is_working(id)  # before it has its lock
+        writing = worker.is_suggesting(id)
         seen = reader.agent().look(id)
+        if seen["suggestion"] and not writing:
+            suggestion = Suggestion(**seen["suggestion"]).cut_off(
+                "It was cut off when the app was closed"
+            )
+            seen["suggestion"] = suggestion.model_dump(mode="json")
         return {**seen, "doing": "running"} if working and worker.is_working(id) else seen
 
     @app.delete("/api/posts/{id}")
     def delete(id: str) -> dict[str, Any]:
+        worker.end_suggestion(id)
         reader.agent().delete(id)
         return {}
 
@@ -213,6 +222,18 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
     def reply(id: str, given: dict[str, Any]) -> dict[str, Any]:
         reader.agent().check_reply(id, given)
         worker.run(id, given)
+        return look(id)
+
+    @app.post("/api/posts/{id}/suggest")
+    def suggest(id: str, given: SuggestionRequest) -> dict[str, Any]:
+        reader.agent().check_suggestion(id, given)
+        worker.suggest(id, given)
+        return look(id)
+
+    @app.delete("/api/posts/{id}/suggest")
+    def drop(id: str, change: int | None = None) -> dict[str, Any]:
+        worker.end_suggestion(id)
+        reader.agent().drop(id, change)
         return look(id)
 
     @app.get("/api/posts/{id}/versions/{number}")
@@ -244,10 +265,13 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
 
     # What the agent did
 
+    def is_running(id: str) -> bool:
+        return worker.is_working(id) or worker.is_suggesting(id) or kit.store.is_held(id)
+
     def seen_steps(id: str) -> list[SavedStep]:
         """A step that never ended is only alive if it is the last one of a working run."""
         run_id = kit.store.run(id).id
-        running = worker.is_working(run_id) or kit.store.is_held(run_id)
+        running = is_running(run_id)
         found = kit.store.steps(run_id)
         for s in found[:-1] if running else found:
             if s.ended is None:
@@ -274,9 +298,8 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         run_id = (await run_in_threadpool(kit.store.run, id)).id
 
         def now() -> dict[str, Any]:
-            running = worker.is_working(run_id) or kit.store.is_held(run_id)
             return {
-                "running": running,
+                "running": is_running(run_id),
                 "change": kit.store.last_change(run_id),
                 "text": worker.live(run_id),
             }

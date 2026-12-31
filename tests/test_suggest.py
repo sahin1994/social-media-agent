@@ -134,7 +134,7 @@ def test_what_the_person_said_is_used_for_an_experience():
 
 def test_only_the_chosen_words_are_to_be_changed():
     _, model = ask(request("ask", ask="Less sure", words="always"), Versions(versions=THREE))
-    assert "always" in model.prompts[0].split("Errors always spread.")[-1]
+    assert 'Change only this part of it: "always"' in model.prompts[0]
 
 
 def test_the_rules_of_the_person_are_shown():
@@ -186,7 +186,7 @@ def checked(text, asked=None, *answers, old=1, said=(), results=None):
     change = write(asked, known, said, [], [STUDY], Profile(), Scripted(Versions(versions=[text])))
     words = words_of("Agents", list(said))
     [version] = change[0].versions
-    return check_version(asked, known[old], version, words, [STUDY], [], model), model
+    return check_version(asked, known[old], old + 1, version, words, [STUDY], [], model), model
 
 
 SAME = Findings(findings=[Finding(sentences=[2], difference="", relation="same")])
@@ -247,14 +247,40 @@ def test_a_view_with_an_invented_thought_names_the_words():
 
 
 @pytest.mark.parametrize(
-    ("text", "reason"),
-    [("Errors spread fast.", "like a fact"), ("I think 41% of the runs fail.", "number")],
+    ("named", "state"),
+    [("", "unsure"), ("the weather", "unsure"), ("I worry that errors spread", "look")],
 )
-def test_a_view_is_no_way_around_a_fact(text, reason):
-    version, model = view(text)
-    assert version.state == "look"
-    assert reason in version.reason
-    assert model.prompts == []
+def test_a_no_to_a_view_that_names_nothing_is_a_doubt(named, state):
+    text = "I worry that errors spread."
+    no = Compared(sentences=[1], new_words=named, answer="no")
+    version, _ = view(text, no, Findings(findings=[]))
+    assert version.state == state
+
+
+def test_an_old_label_is_not_shown_to_the_model():
+    text = "My guess: errors spread."
+    _, model = ask(request("view", [1], text), Versions(versions=["I fear errors spread."]))
+    assert "My guess: errors" not in model.prompts[0]
+
+
+@pytest.mark.parametrize("text", ["Errors spread fast.", "I think 41% of the runs fail."])
+def test_a_view_that_reads_like_a_fact_or_gives_a_number_is_no_use(text):
+    [change], _ = ask(request("view"), Versions(versions=[text, "I worry that errors spread."]))
+    assert texts(change) == ["I worry that errors spread."]
+
+
+def test_only_a_real_doubt_of_the_source_counts():
+    quote = Quote(text="In one test 41% of the runs failed.", source_id="s1", page=1)
+    results = {"Errors always spread.": (Verdict.DOESNT_MATCH, [quote])}
+    same = Findings(findings=[Finding(sentences=[3], difference="", relation="same")])
+    version, _ = checked("In one test 41% of runs failed.", None, same, results=results)
+    assert version.state == "fits"
+
+
+def test_a_version_that_leans_on_the_sentence_before_is_checked_with_it():
+    version, model = checked("They could spread errors.", None, SAME)
+    assert version.claim.before == "Agents talk to each other."
+    assert "Agents talk to each other." in model.prompts[0]
 
 
 def test_a_sentence_that_claims_nothing_needs_no_check():
@@ -262,11 +288,34 @@ def test_a_sentence_that_claims_nothing_needs_no_check():
     assert (version.state, model.prompts) == ("fits", [])
 
 
-def test_a_shorter_sentence_is_checked_against_the_source_it_came_from():
+SAYS_THE_SAME = Findings(findings=[Finding(sentences=[1], difference="", relation="same")])
+
+
+def test_a_shorter_sentence_that_says_the_same_keeps_the_result():
     results = {"Errors always spread.": (Verdict.SUPPORTED, [QUOTE])}
-    version, model = checked("Errors could spread.", request("shorter"), SAME, results=results)
+    asked = request("shorter")
+    version, model = checked("Errors spread.", asked, SAYS_THE_SAME, results=results)
+    assert (version.state, version.claim.quotes) == ("fits", [QUOTE])
+    [prompt] = model.prompts  # the source is not asked again
+    assert "Errors always spread." in prompt
+    assert STUDY.title not in prompt
+
+
+def test_a_shorter_sentence_that_says_something_else_does_not_fit():
+    results = {"Errors always spread.": (Verdict.SUPPORTED, [QUOTE])}
+    other = Finding(sentences=[1], difference="talks about cost", relation="different")
+    answers = Findings(findings=[other])
+    version, _ = checked("Errors cost.", request("shorter"), answers, results=results)
+    assert (version.state, version.reason) == ("look", "It says something else: talks about cost")
+    nothing = Findings(findings=[])
+    version, _ = checked("Errors cost.", request("shorter"), nothing, nothing, results=results)
+    assert (version.state, version.reason) == ("look", "It says something else")
+
+
+def test_a_shorter_open_sentence_is_also_checked_against_its_source():
+    version, model = checked("Errors spread.", request("shorter"), SAYS_THE_SAME, SAME)
     assert version.state == "fits"
-    assert "<source>" in model.prompts[0]
+    assert STUDY.title in model.prompts[1]
 
 
 # Which ways there are, and where a sentence stands
@@ -284,6 +333,8 @@ def test_only_ways_that_fit_are_offered_and_the_source_comes_first():
     assert ways(other) == always
     settled = wrong.model_copy(update={"settled": "checked"})
     assert ways(settled) == always
+    pasted = wrong.model_copy(update={"settled": "source"})  # as it was done before
+    assert ways(pasted) == ["source", "view", *always]
 
 
 def test_a_sentence_typed_just_now_can_be_changed_too():

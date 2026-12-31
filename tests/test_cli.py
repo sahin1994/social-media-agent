@@ -5,6 +5,7 @@ from test_graph import FACT, OPENINGS, STUDY, Brain, build  # noqa: F401
 
 from social_agent import cli
 from social_agent.model import ModelUnavailable
+from social_agent.suggest import Changes, NewSentence, Versions
 
 
 @pytest.fixture
@@ -56,7 +57,7 @@ def test_leaving_keeps_everything_and_continue_asks_again(person):
 def test_a_decision_that_cannot_be_used_is_explained_and_asked_again(person):
     typed = [*SAID, "what?", "o 9", "s 3 magic", "a"]
     _, shown = person(*START, typed=typed)
-    assert "use the source's own words" in shown  # the help
+    assert "write claim 3 so that it matches its source" in shown  # the help
     assert "There is no opening 9" in shown
     assert "This claim needs nothing" in shown
     assert "Approved." in shown
@@ -69,6 +70,68 @@ def test_settling_with_a_reason_of_several_words(person):
     assert "you checked it" in shown
     assert "I read the whole report" in shown
     assert "Approved." in shown
+
+
+NEW = "In a study, 62% of failed runs had the same fix again."
+
+
+def with_versions(*versions):
+    brain = Brain()
+    brain.versions = lambda _: Versions(versions=list(versions))
+    return brain
+
+
+def test_a_suggestion_is_shown_checked_and_taken(person):
+    worse = NEW.replace("62", "70")
+    typed = [*SAID, "change 3 use other words", "1", "u", "r", "versions"]
+    _, shown = person(*START, typed=typed, brain=with_versions(NEW, worse))
+    assert f"1  Fits: {NEW}" in shown
+    assert f"2  Look at it: {worse}" in shown
+    assert "Nobody gave this number: 70%" in shown
+    assert f"Supported: {NEW}" in shown
+    assert "* 2  from 1  Changed as you asked: use other words" in shown
+
+
+def test_enter_keeps_the_own_sentence(person):
+    typed = [*SAID, "plainer 3", ""]
+    _, shown = person(*START, typed=typed, brain=with_versions(NEW))
+    assert "Yours stays." in shown
+    assert f"Supported: {NEW}" not in shown
+
+
+def test_the_changes_of_the_whole_post_can_be_taken_together(person):
+    brain = Brain()
+    new = [NewSentence(number=1, text="Fixes return."), NewSentence(number=2, text="")]
+    brain.changes = lambda _: Changes(changes=new)
+    _, shown = person(*START, typed=[*SAID, "change use fewer words", "1 2"], brain=brain)
+    assert "2  Fits: (take it out)" in shown
+    assert f"Fixes return.\n\n{FACT}\n" in shown
+
+
+def test_a_suggestion_that_cannot_be_made_is_explained(person):
+    _, shown = person(*START, typed=[*SAID, "source 3", "view 9 because I say so"])
+    assert "This cannot be done with this sentence" in shown
+    assert "There is no such sentence" in shown
+
+
+def test_the_reason_for_a_view_is_passed_on(person):
+    brain = Brain(body="I saw it last week.\n\nIn a test, 71% of people agreed.")
+    asked = []
+
+    def versions(prompt):
+        asked.append(prompt)
+        return Versions(versions=["I think people agree on this."])
+
+    brain.versions = versions
+    person(*START, typed=[*SAID, "view 3 because I asked around"], brain=brain)
+    assert "I asked around" in asked[0]
+    assert "because I asked around" not in asked[0]
+
+
+def test_an_older_version_comes_back(person):
+    _, shown = person(*START, typed=[*SAID, "o 2", "restore 1", "restore 9"])
+    assert shown.rstrip().count(f"{OPENINGS[0]}\n\nI saw") == 3  # first, back, asked again
+    assert "There is no such version" in shown
 
 
 def test_editing_uses_the_persons_editor(person, monkeypatch, tmp_path):

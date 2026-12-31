@@ -8,11 +8,9 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from social_agent.check import Verdict
-from social_agent.claims import Claim, split_draft, with_context
+from social_agent.claims import Claim, split_draft
 from social_agent.profile import find_names
-
-GUESS = "My guess: "
-MAX_ASK = 500  # characters
+from social_agent.suggest import Change, Suggestion, Version, place_of
 
 
 class ReplyError(Exception):
@@ -72,21 +70,24 @@ def apply(
     post: Post,
     reply: dict[str, Any],
     never_mention: Sequence[str],
-    titles: dict[str, str],
     sources: Sequence[dict[str, str]] = (),
+    suggestion: Suggestion | None = None,
 ) -> Post:
     """The post after the reply. Every change of the text cancels an approval.
 
-    `titles` names all sources of the run. `sources` are the ones that are shown to readers.
+    `sources` are the ones that are shown to readers.
     """
     check_shown(post, reply)
     match reply:
         case {"do": "edit", "text": str(text)}:
-            if not text.strip():
-                raise ReplyError("The post would be empty")
-            if text.strip() == post.text:
-                return post
-            return _changed(post, text.strip(), typed=[*post.typed, *_typed(post, text)])
+            return _edited(post, text)
+        case {"do": "accept", "picks": list(picks)}:
+            if not suggestion or reply.get("suggestion") != suggestion.id:
+                raise ReplyError("This suggestion is gone. Ask for a new one")
+            text = reply.get("text", post.text)
+            if not isinstance(text, str):
+                raise ReplyError("The text is missing")
+            return _accept(_edited(post, text), suggestion, picked(suggestion, picks))
         case {"do": "check_again"}:
             claims = [
                 c.model_copy(update={"result": None})
@@ -97,14 +98,6 @@ def apply(
             return post.model_copy(update={"claims": claims})
         case {"do": "open_with", "number": int(number)}:
             return _open_with(post, number)
-        case {"do": "change", "ask": str(ask)}:
-            # The model writes it later. Here it is only checked that this can be done
-            if not 0 < len(ask.strip()) <= MAX_ASK:
-                raise ReplyError(f"Say what to change in at most {MAX_ASK} characters")
-            number = reply.get("claim", 0)
-            if not isinstance(number, int) or not 0 <= number <= len(post.claims):
-                raise ReplyError(f"There is no sentence {number}")
-            return post
         case {"do": "cite", "where": "end" | "comment" | "none" as where}:
             if where == post.cite:
                 return post
@@ -112,7 +105,7 @@ def apply(
         case {"do": "settle", "claim": int(number), "how": str(how)}:
             if not 1 <= number <= len(post.claims):
                 raise ReplyError(f"There is no claim {number}")
-            return _settle(post, number - 1, how, str(reply.get("note", "")).strip(), titles)
+            return _settle(post, number - 1, how, str(reply.get("note", "")).strip())
         case {"do": "allow_name", "name": str(name)}:
             if name not in names_left(post, never_mention, sources):
                 raise ReplyError(f"{name} is not one of the names found")
@@ -139,7 +132,16 @@ def restored(post: Post, saved: Post) -> Post:
     return saved.model_copy(update={**kept, "approved": False})
 
 
-def name_of(reply: dict[str, Any]) -> str:
+_NAMES = {
+    "source": "Matched the source",
+    "said": "Used what you said",
+    "view": "Made it your view",
+    "shorter": "Made it shorter",
+    "plainer": "Used plainer words",
+}
+
+
+def name_of(reply: dict[str, Any], suggestion: Suggestion | None = None) -> str:
     """What the list of versions says about a change."""
     match reply:
         case {"do": "edit"}:
@@ -148,13 +150,60 @@ def name_of(reply: dict[str, Any]) -> str:
             return "Another opening"
         case {"do": "settle", "how": "remove"}:
             return "A sentence was removed"
+        case {"do": "accept"} if suggestion:
+            asked = suggestion.request
+            return _NAMES.get(asked.how, f"Changed as you asked: {asked.ask}")
     return "A sentence was changed"
 
 
-def changed_by_model(post: Post, ask: str, text: str) -> Post:
-    """What the person asked for are their words. What the model wrote is not."""
-    asked = [own] if (own := _without_draft(post, ask)) else []
-    return _changed(post, text, typed=[*post.typed, *asked])
+def picked(suggestion: Suggestion, picks: list[Any]) -> list[tuple[Change, Version]]:
+    """The chosen versions. A pick is the place of a change and of one of its versions."""
+    found = {}
+    for pick in picks:
+        match pick:
+            case [int(change), int(version)] if change >= 0 and version >= 0:
+                try:
+                    chosen = suggestion.changes[change]
+                    found[change] = chosen, chosen.versions[version]
+                except IndexError as e:
+                    raise ReplyError("There is no such version") from e
+                if chosen.done:
+                    raise ReplyError("This suggestion is gone. Ask for a new one")
+            case _:
+                raise ReplyError("There is no such version")
+    if not found or len(found) != len(picks):
+        raise ReplyError("Choose one version")
+    return list(found.values())
+
+
+def _accept(post: Post, suggestion: Suggestion, chosen: list[tuple[Change, Version]]) -> Post:
+    """`post` holds what the person typed meanwhile. Nothing is put in a similar place."""
+    places = []
+    for change, version in chosen:
+        place = place_of(post.text, change)
+        if place is None:
+            raise ReplyError("This sentence was changed meanwhile, so nothing was replaced")
+        places.append((place, version))
+    text = post.text
+    for place, version in sorted(places, key=lambda p: p[0], reverse=True):
+        text = replace_sentence(text, place, version.text)
+    if not text:
+        raise ReplyError("The post would be empty")
+
+    asked = suggestion.request
+    own = _without_draft(post, asked.ask) if asked.how == "ask" else asked.why.strip()
+    typed = list(dict.fromkeys([*post.typed, *([own] if own else [])]))
+    # A result only counts for the exact sentence that was checked, with what it leans on
+    checked = [version.claim for _, version in chosen if version.claim]
+    return _changed(post, text, typed=typed, claims=[*post.claims, *checked])
+
+
+def _edited(post: Post, text: str) -> Post:
+    if not text.strip():
+        raise ReplyError("The post would be empty")
+    if text.strip() == post.text:
+        return post
+    return _changed(post, text.strip(), typed=[*post.typed, *_typed(post, text)])
 
 
 def _written(post: Post) -> list[str]:
@@ -210,7 +259,7 @@ def _open_with(post: Post, number: int) -> Post:
     return _changed(post, opening + post.text[len(post.opening) :], opening=opening)
 
 
-def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str]) -> Post:
+def _settle(post: Post, index: int, how: str, note: str) -> Post:
     claim = post.claims[index]
     if not claim.open:
         raise ReplyError("This claim needs nothing")
@@ -226,49 +275,7 @@ def _settle(post: Post, index: int, how: str, note: str, titles: dict[str, str])
         if not text:
             raise ReplyError("The post would be empty")
         return _changed(post, text)
-    if how == "guess":
-        done = {"kind": "own", "result": Verdict.YOUR_WORDS, "reason": "Marked as your guess"}
-        return _reworded(
-            post,
-            index,
-            GUESS + claim.text.removeprefix(GUESS),
-            {**done, "quotes": [], "settled": how},
-        )
-    if how == "source":
-        if not claim.quotes:
-            raise ReplyError("No source says anything about this claim")
-        quote = claim.quotes[0]
-        by_person = quote.source_id == "you"
-        title = titles.get(quote.source_id, "the source")
-        # The full stop comes last, so that the next sentence is still seen as a new one
-        cited = f'According to "{title}": "{quote.text.rstrip(".")}".'
-        words = quote.text if by_person else cited
-        done = {
-            "result": Verdict.YOUR_WORDS if by_person else Verdict.SUPPORTED,
-            "reason": "These are your words" if by_person else "These are the source's own words",
-        }
-        return _reworded(post, index, words, {**done, "quotes": [quote], "settled": how})
     raise ReplyError(f"A claim cannot be settled with: {how}")
-
-
-def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
-    """Put other words in the place of a claim, and keep the result that comes with them."""
-    words = words.strip()
-    words = words[:1].upper() + words[1:]
-    if not words.endswith((".", "!", "?")):
-        words += "."
-    changed = _changed(post, replace_sentence(post.text, index, words))
-    old, pieces = split_draft(post.text), split_draft(changed.text)
-    if pieces != [*old[:index], *split_draft(words), *old[index + 1 :]]:
-        return changed  # the words ran into another sentence, so it is all checked again
-    keys = with_context(pieces)
-    new = range(index, index + len(split_draft(words)))
-    kind = done.get("kind", post.claims[index].kind)
-    settled = [
-        Claim(text=text, before=before, **{**done, "kind": kind})
-        for before, text in (keys[i] for i in new)
-    ]
-    return changed.model_copy(update={"claims": [*post.claims, *settled]})
 
 
 def _changed(post: Post, text: str, **more: Any) -> Post:

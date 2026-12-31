@@ -5,7 +5,6 @@ from test_graph import ANSWERS, FACT, OPENINGS, PAGES, STUDY, Brain, Engine, bui
 
 from social_agent import build as parts
 from social_agent.check import Verdict
-from social_agent.claims import split_draft
 from social_agent.model import ModelError, OllamaModel
 from social_agent.profile import Profile, find_names
 from social_agent.research import Action
@@ -13,6 +12,7 @@ from social_agent.review import ReplyError
 from social_agent.search import Search, SearchBlocked
 from social_agent.sources import read_source
 from social_agent.store import Store
+from social_agent.suggest import Request, Versions
 from social_agent.web import SourceBlocked, _is_public, check_address
 from social_agent.writing import Draft
 
@@ -29,7 +29,7 @@ def written(build, body, answers=("I saw it last week.",), links=(STUDY,), engin
     return agent, run, agent.go_on(run, {"answers": list(answers)})
 
 
-# 1. "Use the source's words" settled the next claim too
+# 1. New words for one claim settled the next one too
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,11 @@ def test_the_persons_words_never_swallow_another_claim(build, said, body):  # no
         {"configurable": {"thread_id": run}}, {"post": state}, as_node="check_next"
     )
     agent._graph.invoke(None, {"configurable": {"thread_id": run}})
-    waiting = agent.go_on(run, {"do": "settle", "claim": number, "how": "source"})
+    agent.model.versions = lambda _: Versions(versions=[said])
+    text = agent.waiting(run).data["text"]
+    asked = Request(how="said", sentences=[number], text=text, shown=text)
+    made = agent.suggest(run, asked)
+    waiting = agent.go_on(run, {"do": "accept", "suggestion": made.id, "picks": [[0, 0]]})
     assert results(waiting)["I saw it last week."] == "Your words"
     if POLL in body:
         assert results(waiting)[POLL] == "Not found"
@@ -269,13 +273,6 @@ def test_another_way_to_write_the_number_is_the_same_run(build):  # noqa: F811
     agent.start("Agents", links=[STUDY])
     assert agent.go_on("01").kind == "answers"
     assert build.fetched == [STUDY]
-
-
-def test_a_guess_is_marked_once(build):  # noqa: F811
-    agent, run, _ = written(build, POLL)
-    waiting = agent.go_on(run, {"do": "settle", "claim": 2, "how": "guess"})
-    assert split_draft(waiting.data["text"])[-1] == f"My guess: {POLL}"
-    assert "My guess: My guess" not in waiting.data["text"]
 
 
 @pytest.mark.parametrize("ip", ["64:ff9b::c0a8:101", "::7f00:1", "fec0::1"])

@@ -88,4 +88,11 @@ def test_a_step_is_described_in_plain_words():
     assert about(step("Your decision", None, decided)) == "Settled claim 3: guess"
     assert about(step("Your decision", None, {"do": "approve"})) == "Approved the text"
     assert about(step("Change the draft", {"text": "New"}, "Shorter")) == "You asked: Shorter"
+    asked = {"how": "ask", "ask": "Less sure"}
+    assert about(step("Suggest a change", [], asked)) == "You asked: Less sure"
+    assert about(step("Suggest a change", [], {"how": "view"})) == "Make it your view"
+    seen = about(step("Check a suggestion", {"state": "fits"}, "It broke."))
+    assert seen == "Fits: It broke."
+    taken = {"do": "accept", "picks": [[0, 1]]}
+    assert about(step("Your decision", None, taken)) == "Took 1 suggestion"
     assert about(step("Take notes", None, "A study", ended=None)) == ""

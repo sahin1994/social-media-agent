@@ -19,23 +19,27 @@ from social_agent import searxng
 from social_agent.build import Kit, home
 from social_agent.graph import Agent, Stopped, Waiting
 from social_agent.profile import Profile, ProfileError, load_profile, save_profile
-from social_agent.record import about
+from social_agent.record import STATES, about
 from social_agent.review import ReplyError
 from social_agent.store import Busy, SavedStep, Store
+from social_agent.suggest import Request
 from social_agent.writing import MAX_CHARS
 
 PORT = 8060
 HELP = """\
-  s 3 source           use the source's own words for claim 3
-  s 3 guess            mark it as your guess, so readers can tell
+  source 3             write claim 3 so that it matches its source
+  said 3               write it so that it says only what you said
+  view 3 because WHY   write it as your own view. The reason can be left out
+  shorter 3            or plainer 3. Without a number: the whole post
+  change 3 WORDS       ask for another change. Without a number: of the whole post
   s 3 remove           take the sentence out
   s 3 checked REASON   you checked it yourself. Give a reason or a link
   o 2                  start with opening 2
   e                    edit the text
   c                    check again what could not be checked
   allow NAME           allow a private name in this post
-  change WORDS         ask the agent to change something
-  u                    undo the last change of the text
+  u                    undo the last change of the text. r makes it again
+  versions             all versions of the text. restore 2 goes back to one
   cite end             where the sources stand: end, comment or none
   a                    approve this exact text, with its sources
   q                    leave. Everything is saved"""
@@ -218,6 +222,10 @@ def _talk(agent: Agent, run_id: str, waiting: Waiting | None) -> None:
         else:
             show_post(waiting.data)
             reply = _decision(waiting.data)
+            if isinstance(reply, Request):
+                reply = _suggestion(agent, run_id, reply)
+                if not reply:
+                    continue
             if reply:  # another window may have changed the post in the meantime
                 reply["shown"] = waiting.data["text"]
         if reply is None:
@@ -252,7 +260,56 @@ def _answers(store: Store, run_id: str, data: dict[str, Any]) -> dict[str, Any] 
     return {"answers": answers}
 
 
-def _decision(data: dict[str, Any]) -> dict[str, Any] | None:
+def _suggestion(agent: Agent, run_id: str, request: Request) -> dict[str, Any] | None:
+    """Ask for new versions, and let the person choose. None if theirs stays."""
+    try:
+        agent.check_suggestion(run_id, request)
+        made = agent.suggest(run_id, request)
+    except (ReplyError, KeyboardInterrupt) as e:
+        print(f"\n{e or 'Stopped.'}")
+        return None
+    if made.problem:
+        print(f"\n{made.problem}")
+    choices = [(i, j) for i, c in enumerate(made.changes) for j in range(len(c.versions))]
+    if not choices:
+        return None
+    print("\nYour text stays as it is until you choose.")
+    for number, (i, j) in enumerate(choices, 1):
+        change, version = made.changes[i], made.changes[i].versions[j]
+        if j == 0:
+            print(f"\n  Now: {change.old}")
+        print(f"  {number}  {STATES[version.state]}: {version.text or '(take it out)'}")
+        if version.reason:
+            print(f"       {version.reason}")
+    several = ", several numbers" if len(made.changes) > 1 else ""
+    line = _ask(f"\nWhich one? (a number{several}, or Enter to keep yours) > ") or ""
+    chosen = [int(n) for n in line.split() if n.isdigit() and 1 <= int(n) <= len(choices)]
+    if not chosen:
+        agent.drop(run_id)
+        print("Yours stays.")
+        return None
+    picks = [list(choices[n - 1]) for n in chosen]
+    return {"do": "accept", "suggestion": made.id, "picks": picks}
+
+
+def _asked(how: str, words: list[str], text: str) -> Request:
+    """`words` may begin with the number of a sentence."""
+    has_number = bool(words) and words[0].isdigit()
+    sentences = [int(words[0])] if has_number else []
+    rest = " ".join(words[has_number:])
+    more = {"why": rest.removeprefix("because ").strip()} if how == "view" else {"ask": rest}
+    return Request(how=how, sentences=sentences, text=text, shown=text, **more)
+
+
+def _show_versions(data: dict[str, Any]) -> None:
+    for v in data["versions"]:
+        mark = "*" if v["number"] == data["version"] else " "
+        at = time.strftime("%H:%M", time.localtime(v["created"]))
+        parent = f"from {v['parent']}" if v["parent"] else "      "
+        print(f"{mark} {v['number']}  {parent}  {v['what']}  {at}")
+
+
+def _decision(data: dict[str, Any]) -> dict[str, Any] | Request | None:
     while True:
         line = _ask("\nWhat next? (h for help) > ")
         if line is None:
@@ -262,10 +319,16 @@ def _decision(data: dict[str, Any]) -> dict[str, Any] | None:
                 return None
             case ["c"]:
                 return {"do": "check_again"}
-            case ["change", *_]:
-                return {"do": "change", "ask": line.removeprefix("change").strip()}
+            case ["source" | "said" | "view" | "shorter" | "plainer" | "change" as how, *_]:
+                return _asked("ask" if how == "change" else how, line.split()[1:], data["text"])
             case ["u"]:
                 return {"do": "undo"}
+            case ["r"]:
+                return {"do": "redo"}
+            case ["versions"]:
+                _show_versions(data)
+            case ["restore", number] if number.isdigit():
+                return {"do": "restore", "version": int(number)}
             case ["cite", where]:
                 return {"do": "cite", "where": where}
             case ["a"]:
@@ -344,8 +407,6 @@ def show_post(data: dict[str, Any]) -> None:
             print(f"  {number}  {opening}")
     for problem in data["problems"]:
         print(f"\nNote about the draft: {problem}")
-    if data["not_changed"]:
-        print(f"\n{data['not_changed']}")
     if data["approved"]:
         print("\nApproved. This is the text to copy. Any change needs a new approval.")
         print(f"\n{data['final']}")
@@ -357,7 +418,7 @@ def show_post(data: dict[str, Any]) -> None:
 
 
 def _show_claim(number: int, claim: dict[str, Any], titles: dict[str, str]) -> None:
-    settled = {"source": "source's words", "guess": "your guess", "checked": "you checked it"}
+    settled = {"source": "source's words", "guess": "your view", "checked": "you checked it"}
     result = claim["result"] or "Not checked yet"
     if claim["settled"]:
         result += f" ({settled[claim['settled']]})"

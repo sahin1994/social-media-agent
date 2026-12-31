@@ -7,7 +7,7 @@ import pytest
 from social_agent.check import Finding, Findings
 from social_agent.claims import Kinds, Labeled
 from social_agent.graph import Agent, Stopped, _links
-from social_agent.model import ModelError, ModelUnavailable
+from social_agent.model import ModelUnavailable
 from social_agent.own_words import Compared
 from social_agent.profile import Profile
 from social_agent.research import Action, Picked, SectionNotes
@@ -15,7 +15,7 @@ from social_agent.review import ReplyError
 from social_agent.search import Result, Search, SearchBlocked
 from social_agent.store import Store
 from social_agent.web import open_client
-from social_agent.writing import Changed, ChangedSentence, Draft, Questions
+from social_agent.writing import Draft, Questions
 
 STUDY = "https://example.com/study"
 FACT = "In a study, 62% of failed runs repeated a fix."
@@ -274,7 +274,7 @@ def test_another_opening_is_checked_with_the_line_that_leans_on_it(build):
     assert brain.asked == ["Kinds"]
 
 
-@pytest.mark.parametrize("how", ["remove", "guess", "checked"])
+@pytest.mark.parametrize("how", ["remove", "checked"])
 def test_settling_a_claim_asks_no_model(build, how):
     brain = Brain(body="I saw it last week.\n\nIn a test, 71% of people agreed.")
     agent = build(brain)
@@ -459,59 +459,6 @@ def test_an_added_source_that_is_blocked_is_told(build):
     assert "refused" in agent.look(run)["blocked"][0]
 
 
-CHANGED = "Fixes return.\n\nI saw it last week.\n\nIn a study, 70% of failed runs repeated a fix."
-
-
-def test_a_change_is_written_and_only_new_sentences_are_checked(build):
-    brain = Brain()
-    agent = build(brain)
-    run, _ = agent.start("Agents", [STUDY])
-    before = agent.go_on(run, ANSWERS).data
-    new = "In a study, 70% of failed runs repeated a fix."
-    brain.changedsentence = lambda prompt: ChangedSentence(text=new)
-    data = agent.go_on(run, {"do": "change", "ask": "Make it shorter", "claim": 3}).data
-    assert data["text"] == before["text"].replace(FACT, new)
-    assert data["claims"][1]["result"] == "Your words"
-    assert data["claims"][2]["result"] == "Doesn't match"
-    assert data["typed"] == ["Make it shorter"]
-    assert agent.go_on(run, {"do": "undo"}).data["text"] == before["text"]
-
-
-def test_a_change_of_the_whole_post(build):
-    brain = Brain()
-    agent = build(brain)
-    run, _ = agent.start("Agents", [STUDY])
-    agent.go_on(run, ANSWERS)
-    brain.changed = lambda prompt: Changed(text=CHANGED)
-    assert agent.go_on(run, {"do": "change", "ask": "Shorter"}).data["text"] == CHANGED
-
-
-def test_a_change_the_model_cannot_make_leaves_the_text(build):
-    brain = Brain()
-    agent = build(brain)
-    run, _ = agent.start("Agents", [STUDY])
-    before = agent.go_on(run, ANSWERS).data
-
-    def broken(_):
-        raise ModelError("It did not answer")
-
-    brain.changed = broken
-    data = agent.go_on(run, {"do": "change", "ask": "Make it shorter"}).data
-    assert data["text"] == before["text"]
-    assert "did not answer" in data["not_changed"]
-
-
-@pytest.mark.parametrize(
-    "reply", [{"ask": " "}, {"ask": "x" * 501}, {}, {"ask": "Shorter", "claim": 99}]
-)
-def test_a_change_that_makes_no_sense_is_refused(build, reply):
-    agent = build(Brain())
-    run, _ = agent.start("Agents", [STUDY])
-    agent.go_on(run, ANSWERS)
-    with pytest.raises(ReplyError):
-        agent.go_on(run, {"do": "change", **reply})
-
-
 def test_a_removed_sentence_of_the_model_stays_the_models(build):
     invented = "I tested it on forty repos."
     agent = build(Brain(body=f"I saw it last week. {invented}\n\n{FACT}"))
@@ -528,18 +475,6 @@ def test_a_source_that_is_there_already_is_not_added_twice(build):
     run, _ = agent.start("Agents", [STUDY])
     with pytest.raises(ReplyError, match="already"):
         agent.go_on(run, {"links": [STUDY]})
-
-
-def test_a_change_that_failed_is_told_apart_from_the_notes_and_forgotten_later(build):
-    brain = Brain()
-    agent = build(brain)
-    run, _ = agent.start("Agents", [STUDY])
-    before = agent.go_on(run, ANSWERS).data
-    brain.changed = lambda _: Changed(text=before["text"])
-    data = agent.go_on(run, {"do": "change", "ask": "Shorter"}).data
-    assert "changed nothing" in data["not_changed"]
-    assert data["problems"] == before["problems"]
-    assert agent.go_on(run, {"do": "cite", "where": "none"}).data["not_changed"] == ""
 
 
 def test_the_same_study_on_one_site_is_listed_once():

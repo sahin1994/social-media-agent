@@ -55,6 +55,17 @@ class Recorder:
         self._open.calls.append(call)
 
 
+_WAYS = {
+    "source": "Match the source",
+    "said": "Use what you said",
+    "view": "Make it your view",
+    "shorter": "Shorter",
+    "plainer": "Plainer words",
+    "ask": "You asked:",
+}
+STATES = {"fits": "Fits", "look": "Look at it", "unsure": "Couldn't check"}
+
+
 def about(step: SavedStep, length: int = 0) -> str:
     """One line about what came out."""
     output = step.output if isinstance(step.output, dict) else {}
@@ -79,8 +90,13 @@ def about(step: SavedStep, length: int = 0) -> str:
             text = f"{_count(output.get('notes', []), 'note')} from {step.input}"
         case "Your decision":
             text = _decision(step.input if isinstance(step.input, dict) else {})
-        case "Change the draft":
+        case "Change the draft":  # posts from before there were suggestions
             text = f"You asked: {step.input}"
+        case "Suggest a change":
+            asked = step.input if isinstance(step.input, dict) else {}
+            text = f"{_WAYS.get(asked.get('how', ''), '')} {asked.get('ask', '')}"
+        case "Check a suggestion":
+            text = f"{STATES.get(output.get('state', ''), '')}: {step.input}"
         case "Check a claim":
             text = f"{output.get('result', '')}: {step.input}"
         case _:
@@ -97,6 +113,8 @@ def _decision(reply: dict[str, Any]) -> str:
             return f"Chose opening {reply.get('number')}"
         case "allow_name":
             return f"Allowed the name {reply.get('name')}"
+        case "accept":
+            return f"Took {_count(reply.get('picks', []), 'suggestion')}"
         case "restore":
             return f"Went back to version {reply.get('version')}"
         case "cite":

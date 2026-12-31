@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS answers (run_id INTEGER PRIMARY KEY, answers TEXT);
 CREATE TABLE IF NOT EXISTS versions (
     run_id INTEGER, number INTEGER, parent INTEGER, what TEXT, created REAL, post TEXT,
     PRIMARY KEY (run_id, number));
+CREATE TABLE IF NOT EXISTS suggestions (run_id INTEGER PRIMARY KEY, at REAL, suggestion TEXT);
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
 
@@ -183,7 +184,7 @@ class Store:
 
     def delete_run(self, id: str) -> None:
         self._do("DELETE FROM runs WHERE id = ?", id)
-        for table in ("steps", "sources", "answers", "versions"):
+        for table in ("steps", "sources", "answers", "versions", "suggestions"):
             self._do(f"DELETE FROM {table} WHERE run_id = ?", id)
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
@@ -214,6 +215,19 @@ class Store:
             raise NoRun(f"{id}, version {number}")
         return json.loads(rows[0]["post"])
 
+    # The newest suggestion for a post
+
+    def keep_suggestion(self, id: str, suggestion: Any) -> None:
+        """None takes it away."""
+        if suggestion is None:
+            self._do("DELETE FROM suggestions WHERE run_id = ?", id)
+            return
+        self._do("REPLACE INTO suggestions VALUES (?, ?, ?)", id, time.time(), _json(suggestion))
+
+    def suggestion(self, id: str) -> dict[str, Any] | None:
+        rows = self._do("SELECT suggestion FROM suggestions WHERE run_id = ?", id)
+        return json.loads(rows[0]["suggestion"]) if rows else None
+
     # Steps
 
     def start_step(self, run_id: str, name: str, kind: str, why: str, input: Any) -> int:
@@ -240,10 +254,12 @@ class Store:
         return [_step(row) for row in rows]
 
     def last_change(self, run_id: str) -> str:
-        """Another text whenever a step began or ended, or the state changed."""
+        """Another text whenever a step, the state or the suggestion changed."""
         [row] = self._do(
             "SELECT (SELECT state || note FROM runs WHERE id = ?1) || ' ' || COUNT(*) || ' ' "
-            "|| COUNT(ended) AS seen FROM steps WHERE run_id = ?1", run_id,
+            "|| COUNT(ended) || ' ' || COALESCE("
+            "(SELECT at FROM suggestions WHERE run_id = ?1), '') AS seen "
+            "FROM steps WHERE run_id = ?1", run_id,
         )  # fmt: skip
         return row["seen"] or ""
 

@@ -5,9 +5,10 @@
          +------------------------+-> ask -> wait_for_answers -> write
          |                                         |               |
          +----------- (a source is added) ---------+               v
-                              change_draft <- review <-> list_claims -> check_next
+                                              review <-> list_claims -> check_next
 
-After change_draft the claims are listed again, and check_next leads back to review.
+check_next leads back to review. A suggestion is written next to all this: the run goes on
+waiting for the person, and only what they take gets into the post.
 
 The model only chooses its own actions in "decide". Everything else has a fixed order.
 """
@@ -16,6 +17,8 @@ import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from secrets import token_hex
+from threading import Lock
 from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
@@ -36,12 +39,10 @@ from social_agent.review import (
     Post,
     ReplyError,
     apply,
-    changed_by_model,
     check_shown,
     final_text,
     name_of,
     names_left,
-    replace_sentence,
     restored,
     sources_text,
     why_not,
@@ -49,8 +50,17 @@ from social_agent.review import (
 from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
 from social_agent.store import NoRun, SavedStep, State, Store, Version
+from social_agent.suggest import (
+    Request,
+    Suggestion,
+    check_request,
+    check_version,
+    claims_of,
+    ways,
+    write,
+)
 from social_agent.web import SourceBlocked, check_address
-from social_agent.writing import change_text, work_of, write_draft, write_questions
+from social_agent.writing import text_problems, work_of, write_draft, write_questions
 
 # LangGraph brings a service that can send every prompt to a company. It stays off, even if
 # the computer has it switched on for other programs.
@@ -113,8 +123,6 @@ class RunState(TypedDict, total=False):
     problems: list[str]
     post: dict
     failed: bool
-    change: dict | None  # what the person asked for in the draft
-    not_changed: str  # why the last change could not be made
 
 
 class Agent:
@@ -134,6 +142,7 @@ class Agent:
         self._saver = SqliteSaver(db)
         self._graph = self._build()
         self._halt: Literal["", "soon", "now"] = ""
+        self._keeping = Lock()
         self.live = ""  # what the model is writing now
 
     def close(self) -> None:
@@ -196,8 +205,10 @@ class Agent:
         self._halt = self._halt or "soon"
 
     def stop(self) -> None:
-        """Called from another thread. The current step ends at the next word of the model."""
-        self._halt = "now"
+        """Called from another thread. The current step ends at the next word of the model.
+        After this no suggestion is saved any more."""
+        with self._keeping:
+            self._halt = "now"
 
     def _stop_now(self) -> None:
         if self._halt == "now":
@@ -241,7 +252,97 @@ class Agent:
             "sources": state.get("kept", []),
             "blocked": state.get("blocked", []),
             "post": self._shown(state, Post(**state["post"])) if state.get("post") else None,
+            "suggestion": self.store.suggestion(run.id),
         }
+
+    # Suggestions
+
+    def suggestion(self, run_id: str) -> Suggestion | None:
+        kept = self.store.suggestion(run_id)
+        return Suggestion(**kept) if kept else None
+
+    def suggest(self, run_id: str, request: Request) -> Suggestion:
+        """Write new versions and check them. The post stays as it is, whatever happens."""
+        run_id = self.store.run(run_id).id
+        state = self._check_suggestion(run_id, request)
+        post = Post(**state["post"])
+        claims = claims_of(request.text, post.claims)
+        said = [*state["answers"], *post.typed]
+        notes, sources = self._noted(state)
+        own = {p["id"] for p in state.get("kept", []) if p["own"]}
+        suggestion = Suggestion(id=token_hex(6), request=request)
+        self._keep_suggestion(run_id, suggestion)
+        asked = request.model_dump(exclude={"text", "shown"}, exclude_defaults=True)
+        try:
+            with self._step(
+                state, "Suggest a change", "AI model", "You asked for it", asked
+            ) as step:
+                suggestion.changes = write(
+                    request, claims, said, notes, sources, self.profile, self.model
+                )
+                step.output = [c.model_dump(mode="json") for c in suggestion.changes]
+            suggestion.state = "checking"
+            self._keep_suggestion(run_id, suggestion)
+            words = words_of(state["idea"], said)
+            mine = [s for s in sources if s.id in own]
+            for change in suggestion.changes:
+                for i, version in enumerate(change.versions):
+                    if version.state != "checking":
+                        continue
+                    why = "A new version must not say more than you or the source did"
+                    with self._step(
+                        state, "Check a suggestion", "AI model", why, version.text
+                    ) as step:
+                        change.versions[i] = checked = check_version(
+                            request, claims[change.number - 1], change.number, version, words,
+                            sources, mine, self.model,
+                        )  # fmt: skip
+                        step.output = checked.model_dump(mode="json")
+                    self._keep_suggestion(run_id, suggestion)
+            suggestion.state = "ready"
+        except _Halted as e:
+            return suggestion.cut_off(str(e))  # whoever stopped it decides what is kept
+        except ModelError as e:
+            suggestion = suggestion.cut_off(str(e))
+            suggestion.problem = str(e)
+        finally:
+            self._halt = ""
+        self._keep_suggestion(run_id, suggestion)
+        return suggestion
+
+    def check_suggestion(self, run_id: str, request: Request) -> None:
+        """An error says why this cannot be asked now."""
+        self._check_suggestion(self.store.run(run_id).id, request)
+
+    def _check_suggestion(self, run_id: str, request: Request) -> RunState:
+        found = self._graph.get_state(_config(run_id))
+        if not found.interrupts or found.interrupts[0].value["kind"] != "review":
+            raise ReplyError(_NOT_WAITING)
+        post = Post(**found.values["post"])
+        check_shown(post, {"shown": request.shown})
+        if problem := check_request(request, claims_of(request.text, post.claims)):
+            raise ReplyError(problem)
+        return found.values
+
+    def _keep_suggestion(self, run_id: str, suggestion: Suggestion) -> None:
+        with self._keeping:
+            self._stop_now()
+            self.store.keep_suggestion(run_id, suggestion)
+
+    def drop(self, run_id: str, change: int | None = None) -> None:
+        """The person keeps their own sentence, or all of them."""
+        run_id = self.store.run(run_id).id
+        suggestion = self.suggestion(run_id)
+        if suggestion and change is not None and 0 <= change < len(suggestion.changes):
+            self._finish(run_id, suggestion, [change])
+        else:
+            self.store.keep_suggestion(run_id, None)
+
+    def _finish(self, run_id: str, suggestion: Suggestion, done: Sequence[int]) -> None:
+        for change in done:
+            suggestion.changes[change].done = True
+        left = not all(c.done for c in suggestion.changes)
+        self.store.keep_suggestion(run_id, suggestion if left else None)
 
     def look_at_version(self, run_id: str, number: int) -> dict[str, Any]:
         """An older text with its results."""
@@ -295,7 +396,7 @@ class Agent:
         graph = StateGraph(RunState)
         for name in (
             "open_pages", "take_notes", "decide", "search_web", "ask", "wait_for_answers",
-            "write", "list_claims", "check_next", "review", "change_draft",
+            "write", "list_claims", "check_next", "review",
         ):  # fmt: skip
             graph.add_node(name, getattr(self, f"_{name}"))
         graph.add_edge(START, "open_pages")
@@ -317,11 +418,7 @@ class Agent:
             "check_next", lambda s: "check_next" if _unchecked(s) is not None else "review",
             ["check_next", "review"],
         )  # fmt: skip
-        graph.add_conditional_edges(
-            "review", lambda s: "change_draft" if s.get("change") else "list_claims",
-            ["change_draft", "list_claims"],
-        )  # fmt: skip
-        graph.add_edge("change_draft", "list_claims")
+        graph.add_edge("review", "list_claims")
         return graph.compile(checkpointer=self._saver)
 
     @contextmanager
@@ -606,46 +703,16 @@ class Agent:
         reply = interrupt({"kind": "review"})
         with self._step(state, "Your decision", "waiting for you", "", reply):
             new = self._apply(state, post, reply)
+        suggestion = self.suggestion(state["run_id"])
         if new.text != post.text and new.version == post.version:
-            new = self._new_version(state, post, new, name_of(reply))
-        if reply["do"] == "change":
-            return {"change": reply, "not_changed": ""}
+            new = self._new_version(state, post, new, name_of(reply, suggestion))
+        if reply["do"] == "accept" and suggestion:
+            self._finish(state["run_id"], suggestion, [change for change, _ in reply["picks"]])
         if new.approved and not post.approved:
             self.store.approve(state["run_id"], final_text(new, self._cited(state, new)))
         elif post.approved and not new.approved:
             self.store.cancel_approval(state["run_id"])
-        return {"post": new.model_dump(mode="json"), "not_changed": ""}
-
-    def _change_draft(self, state: RunState) -> RunState:
-        post, change = Post(**state["post"]), state["change"] or {}
-        number = change.get("claim", 0)
-        sentence = post.claims[number - 1].text if number else ""
-        notes, sources = self._noted(state)
-        said = [*state["answers"], *post.typed]
-        why = "You asked for it"
-        with self._step(state, "Change the draft", "AI model", why, change["ask"]) as step:
-            try:
-                text, problems = change_text(
-                    post.text, change["ask"], sentence, said, notes, sources, self.profile,
-                    self.model,
-                )  # fmt: skip
-            except ModelUnavailable:
-                raise
-            except ModelError as e:
-                problem = f"The change could not be made: {e}"
-                step.output = {"problem": problem}
-                return {"change": None, "not_changed": problem}
-            step.output = {"text": text, "problems": problems}
-        if sentence:
-            text = replace_sentence(post.text, number - 1, text)
-        if text == post.text:
-            problem = "The model changed nothing. Say it differently"
-            return {"change": None, "not_changed": problem}
-        new = changed_by_model(post, change["ask"], text)
-        new = self._new_version(state, post, new, "Changed as you asked")
-        if post.approved:
-            self.store.cancel_approval(state["run_id"])
-        return {"change": None, "problems": problems, "post": new.model_dump(mode="json")}
+        return {"post": new.model_dump(mode="json")}
 
     # Helpers
 
@@ -679,9 +746,8 @@ class Agent:
     def _apply(self, state: RunState, post: Post, reply: dict[str, Any]) -> Post:
         if reply.get("do") in ("undo", "redo", "restore"):
             return self._go_back(state["run_id"], post, reply)
-        titles = {p["id"]: p["title"] for p in state.get("kept", [])}
-        cited = self._cited(state, post)
-        return apply(post, reply, self.profile.never_mention, titles, cited)
+        cited, suggestion = self._cited(state, post), self.suggestion(state["run_id"])
+        return apply(post, reply, self.profile.never_mention, cited, suggestion)
 
     def _cited(self, state: RunState, post: Post) -> list[dict[str, str]]:
         """The sources that support something in the text."""
@@ -695,6 +761,8 @@ class Agent:
         cited, private = self._cited(state, post), self.profile.never_mention
         versions = self.store.versions(state["run_id"])
         parent, child = _next_to(post, versions)
+        said = [*state.get("answers", []), *post.typed]
+        still = text_problems(post.text, said, *self._noted(state))
         return {
             **post.model_dump(mode="json", exclude={"written"}),
             "versions": [v.model_dump() for v in versions],
@@ -702,8 +770,8 @@ class Agent:
             "can_redo": child > 0,
             "final": final_text(post, cited),
             "comment": sources_text(cited) if post.cite == "comment" and cited else "",
-            "problems": state.get("problems", []),
-            "not_changed": state.get("not_changed", ""),
+            "problems": [p for p in state.get("problems", []) if p in still],
+            "ways": [ways(c) for c in post.claims],
             "open": [i for i, c in enumerate(post.claims, 1) if c.open],
             "names": names_left(post, private, cited),
             "why_not": why_not(post, private, cited),
