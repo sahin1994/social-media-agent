@@ -11,7 +11,7 @@ from social_agent.conflict import really_disagree
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.numbers import find_numbers
 from social_agent.own_words import check_own_words
-from social_agent.passages import NO_TAGS, SENTENCE_END, Quote, find_passages, split_source
+from social_agent.passages import NO_TAGS, Quote, cut_sentences, find_passages, split_source
 from social_agent.sources import Page, Source
 from social_agent.writing import speaks_of_self
 
@@ -25,7 +25,6 @@ _COMPARISON = re.compile(
     r"(?:er|est)?\b|\b(?:most|least|twice|half|double[ds]?|triple[ds]?)\b",
     re.IGNORECASE,
 )
-_SHORT_FORM = re.compile(r"\b(?:vs|e\.g|i\.e|al|Fig|No|Dr|Mr|Mrs|Ms|approx|[A-Z])\.$")
 # Words that only make sense with the sentence before
 _LEANS = re.compile(
     r"\b(?:it|its|this|that|these|those|they|them|their|he|him|his|she|her|both|same)\b"
@@ -92,15 +91,8 @@ def words_of(idea: str, said: Sequence[str]) -> Source:
 
 def split_draft(text: str) -> list[str]:
     """The sentences, each an exact piece of the text."""
-    pieces = []
-    for line in filter(None, map(str.strip, text.splitlines())):
-        start = 0
-        for end in SENTENCE_END.finditer(line):
-            if not _SHORT_FORM.search(line, start, end.start()):
-                pieces.append(line[start : end.start()])
-                start = end.end()
-        pieces.append(line[start:])
-    return pieces
+    lines = filter(None, map(str.strip, text.splitlines()))
+    return [sentence for line in lines for sentence in cut_sentences(line)]
 
 
 def with_context(pieces: Sequence[str]) -> list[tuple[str, str]]:
