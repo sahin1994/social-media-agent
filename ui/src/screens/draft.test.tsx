@@ -242,6 +242,23 @@ it("undoes typing first, then the versions", async () => {
   expect(text(editor)).toBe(`${TEXT} More.`);
 });
 
+it("goes back one version, not one keystroke, once typed text is saved", async () => {
+  const user = open("/posts/7/draft");
+  const editor = await field();
+  const saved = `${TEXT} More.`;
+  type(editor, " More.");
+  app.answer = (path) => {
+    if (!path.endsWith("/reply")) return undefined;
+    app.now = post({ post: draft({ text: saved, can_undo: true }) });
+    return [200, app.now];
+  };
+  await user.click(button("Check the changes"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Check the changes" })).toBeNull());
+  await user.click(button("Undo"));
+  expect(last().body).toMatchObject({ do: "undo" });
+  expect(text(editor)).toBe(saved);
+});
+
 it("lets the person type while the agent checks, but decides nothing", async () => {
   app.now = post({ doing: "running", wants: "" });
   open("/posts/7/draft");

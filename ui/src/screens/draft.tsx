@@ -188,13 +188,14 @@ function useTyping(id: string, draft: Draft, editable: boolean, onKey: (key: Key
   const text = desk.text.trim();
   const changed = text !== draft.text;
 
-  const take = () => {
-    desk.take(draft.text);
+  const take = (now = draft.text) => {
+    desk.take(now);
     setBase(draft.text);
   };
   useLayoutEffect(() => {
     if (draft.text === base) return;
-    if (!changed || (sent.current?.edit && text !== base)) setBase(draft.text); // typed on after it was sent
+    if (!changed) take(desk.text); // it is a version now, so undo goes from version to version
+    else if (sent.current?.edit && text !== base) setBase(draft.text); // typed on after it was sent
     else if (text === base || text === sent.current?.text) take();
     // Otherwise another window was faster, and the person decides
   }, [draft.text, desk.editor]);
@@ -209,7 +210,7 @@ function useTyping(id: string, draft: Draft, editable: boolean, onKey: (key: Key
     desk, changed,
     old: changed && base !== draft.text,
     keepMine: () => setBase(draft.text),
-    throwAway: take,
+    throwAway: () => take(),
     async send<T>(reply: Reply, go: () => Promise<T | null>) {
       sent.current = { text, edit: reply.do === "edit" };
       const done = await go();
