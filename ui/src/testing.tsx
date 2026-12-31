@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { Claim, Draft, Post } from "./api";
 import { App } from "./app";
+import { keepTyping } from "./editor/typing";
 
 export const claim = (text: string, more: Partial<Claim> = {}): Claim => ({
   text, before: "", kind: "fact", result: "Supported", reason: "", settled: "", note: "",
@@ -15,7 +16,7 @@ export const claim = (text: string, more: Partial<Claim> = {}): Claim => ({
 export const draft = (more: Partial<Draft> = {}): Draft => {
   const claims = more.claims ?? [
     claim("I saw it.", { result: "Your words", kind: "own", quotes: [{ text: "I saw it", source_id: "you", page: null }] }),
-    claim("It failed in 41% of tests.", { result: "Doesn't match", reason: "The source says 14%" }),
+    claim("It failed in 41% of tests.", { before: "I saw it.", result: "Doesn't match", reason: "The source says 14%" }),
   ];
   const text = claims.map((c) => c.text).join(" ");
   return {
@@ -60,7 +61,7 @@ beforeEach(() => {
     return { ok: status === 200, status, json: async () => data };
   });
 });
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); keepTyping("7", null); localStorage.clear(); });
 
 export function open(path: string) {
   render(

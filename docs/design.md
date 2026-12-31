@@ -155,7 +155,7 @@ All were tested on one Mac on 2026-12-30 unless marked. Scores are in [research]
 | Backend | Python, FastAPI, Pydantic | Used in earlier projects |
 | Data and text search | SQLite | Not tested here |
 | Web app | React, TypeScript, Vite, TanStack Query | Used in earlier projects |
-| Editor | A plain text field. Tiptap was planned, but the post is plain text, so it was not needed | Tested in part 3 |
+| Editor | Tiptap (the open source core), kept to plain text. Part 3 began with a plain text field, but colors in the text, typing in it and new versions below a sentence need a real editor | Tested with the [new editor](web-app.md#the-editor) |
 
 **Search rules**
 - At most 10 searches per post and 30 an hour, at least 5 seconds apart. Google began refusing after about 60 in 30 minutes.

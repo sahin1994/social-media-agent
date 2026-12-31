@@ -395,3 +395,32 @@ def test_a_suggestion_that_was_cut_off_can_still_be_used():
     assert [v.state for v in cut.changes[0].versions] == ["fits", "unsure", "unsure"]
     empty = Suggestion(id="a", request=request()).cut_off("Closed")
     assert (empty.state, empty.problem) == ("failed", "Closed")
+
+
+@pytest.mark.parametrize("how", ["ask", "plainer", "shorter"])
+@pytest.mark.parametrize("text", ["Bosses hide it.", "I lost a job."])
+def test_a_question_that_became_a_claim_is_checked(how, text):
+    asked = request(how, [4], ask="Say it" if how == "ask" else "")
+    differs = Finding(sentences=[1], difference="who hides it", relation="different")
+    nobody = Compared(sentences=[], new_words=text, answer="no")
+    answers = [Findings(findings=[differs])] if how != "ask" else [nobody, nobody]
+    version, _ = checked(text, asked, *answers, *answers, old=3)
+    assert version.state != "fits"
+
+
+def test_a_question_in_other_words_is_still_a_question():
+    version, model = checked("What next?", request("ask", [4], ask="Say it"), old=3)
+    assert (version.state, version.claim.kind) == ("fits", "other")
+    assert not model.prompts
+
+
+def test_a_line_that_claims_nothing_may_say_the_same_in_other_words():
+    text = "Agents talk to each other. Feel free to ask me anything at all about this."
+    asked = request("shorter", [2], text)
+    same = Findings(findings=[Finding(sentences=[1], difference="", relation="same")])
+    results = {}
+    known = [c.model_copy(update={"kind": "other"}) for c in claims(text, results)]
+    model = Scripted(same)
+    version = Version(text="Ask me anything.")
+    done = check_version(asked, known[1], 2, version, words_of("Agents", []), [STUDY], [], model)
+    assert (done.state, done.claim.kind) == ("fits", "other")

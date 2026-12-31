@@ -16,7 +16,7 @@ The model only chooses its own actions in "decide". Everything else has a fixed 
 import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from secrets import token_hex
 from threading import Lock
 from typing import Any, Literal, NotRequired, TypedDict
@@ -73,6 +73,7 @@ MAX_PAGES = 12
 MAX_TURNS = 10
 MAX_IDEA = 2000  # characters
 MAX_ANSWER = 3000
+_SUGGEST = "Suggest a change"  # the name of the step
 _NOT_WAITING = "The run is not waiting for you. Continue it first"
 
 
@@ -274,9 +275,7 @@ class Agent:
         self._keep_suggestion(run_id, suggestion)
         asked = request.model_dump(exclude={"text", "shown"}, exclude_defaults=True)
         try:
-            with self._step(
-                state, "Suggest a change", "AI model", "You asked for it", asked
-            ) as step:
+            with self._step(state, _SUGGEST, "AI model", "You asked for it", asked) as step:
                 suggestion.changes = write(
                     request, claims, said, notes, sources, self.profile, self.model
                 )
@@ -300,14 +299,16 @@ class Agent:
                         step.output = checked.model_dump(mode="json")
                     self._keep_suggestion(run_id, suggestion)
             suggestion.state = "ready"
+            self._keep_suggestion(run_id, suggestion)
         except _Halted as e:
             return suggestion.cut_off(str(e))  # whoever stopped it decides what is kept
         except ModelError as e:
             suggestion = suggestion.cut_off(str(e))
             suggestion.problem = str(e)
+            with suppress(_Halted):
+                self._keep_suggestion(run_id, suggestion)
         finally:
             self._halt = ""
-        self._keep_suggestion(run_id, suggestion)
         return suggestion
 
     def check_suggestion(self, run_id: str, request: Request) -> None:
@@ -357,6 +358,7 @@ class Agent:
             if state not in ("approved", "published"):
                 raise ReplyError("Approve the post first")
             self.store.set_state(run_id, "published")
+            self.store.keep_suggestion(run_id, None)
 
     def delete(self, run_id: str) -> None:
         run_id = self.store.run(run_id).id
@@ -747,7 +749,20 @@ class Agent:
         if reply.get("do") in ("undo", "redo", "restore"):
             return self._go_back(state["run_id"], post, reply)
         cited, suggestion = self._cited(state, post), self.suggestion(state["run_id"])
+        if reply.get("do") in ("edit", "accept"):  # typing a version by hand makes it nobody's
+            known = [*post.written, *self._suggested(state["run_id"])]
+            post = post.model_copy(update={"written": list(dict.fromkeys(known))})
         return apply(post, reply, self.profile.never_mention, cited, suggestion)
+
+    def _suggested(self, run_id: str) -> list[str]:
+        """Every sentence the model ever offered, also those that were not taken."""
+        return [
+            sentence
+            for changes in self.store.outputs(run_id, _SUGGEST)
+            for change in changes or []
+            for version in change["versions"]
+            for sentence in split_draft(version["text"])
+        ]
 
     def _cited(self, state: RunState, post: Post) -> list[dict[str, str]]:
         """The sources that support something in the text."""

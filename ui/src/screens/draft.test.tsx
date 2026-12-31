@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Change, Suggestion, Version } from "../api";
 import { app, claim, draft, open, post } from "../testing";
 
@@ -295,4 +295,70 @@ it("lists all versions, shows one, and goes back to it", async () => {
   expect(await screen.findByText("The first text.")).toBeTruthy();
   await user.click(button("Go back to this one"));
   expect(last().body).toMatchObject({ do: "restore", version: 1 });
+});
+
+it("still warns about another window after something was saved", async () => {
+  const user = open("/posts/7/draft");
+  const editor = await field();
+  const saved = `${TEXT} More.`;
+  const other = { shown: draft({ text: saved }) };
+  app.answer = (path) => (path.endsWith("/reply") ? [200, (app.now = post({ post: other.shown }))] : undefined);
+  type(editor, " More.");
+  await user.click(button("Check the changes"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Check the changes" })).toBeNull());
+
+  type(editor, " Mine.");
+  app.answer = (path) => (path.endsWith("/suggest") ? [200, (app.now = post({ post: draft({ claims: [claim("Another text.")], open: [] }) }))] : undefined);
+  await user.click(button("Shorter"));
+  expect(await screen.findByText(/changed in another window/)).toBeTruthy();
+  expect(button("Check the changes").disabled).toBe(true);
+  expect(text(editor)).toBe(`${saved} Mine.`);
+});
+
+it("keeps working when the browser cannot store what is typed", async () => {
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  open("/posts/7/draft");
+  const editor = await field();
+  type(editor, " More.");
+  expect(text(editor)).toBe(`${TEXT} More.`);
+  expect(screen.getByText(/cannot keep what you type/)).toBeTruthy();
+  full.mockRestore();
+});
+
+it("opens the draft when what was stored is damaged", async () => {
+  localStorage.setItem("typing-7", "{not json");
+  open("/posts/7/draft");
+  expect(text(await field())).toBe(TEXT);
+});
+
+it("offers no versions on a published post", async () => {
+  app.now = post({ run: { ...post().run, state: "published" }, suggestion: two() });
+  open("/posts/7/draft");
+  await field();
+  expect(screen.queryByRole("button", { name: "Use this" })).toBeNull();
+});
+
+it("takes the focus to a new card only once", async () => {
+  const user = open("/posts/7/draft");
+  const editor = await field();
+  cursor(editor, 14);
+  press(editor, "k");
+  app.answer = (path) => (path.endsWith("/suggest") ? [200, (app.now = post({ suggestion: two() }))] : undefined);
+  await user.click(await screen.findByRole("button", { name: "Match the source" }));
+  const card = () => document.querySelector<HTMLElement>("[data-card]");
+  await waitFor(() => expect(document.activeElement).toBe(card()));
+  act(() => editor.view.focus());
+  type(editor, "x", 14);
+  expect(card()).toBeNull();
+  act(() => editor.view.dispatch(editor.state.tr.delete(14, 15)));
+  await waitFor(() => expect(card()).toBeTruthy());
+  expect(document.activeElement).not.toBe(card());
+});
+
+it("offers a new check when the sentences of an old post are cut another way now", async () => {
+  const halves = [claim("It came on Dec.", { result: "Not found" }), claim("10, 2025 with a list.", { result: "Not found" })];
+  app.now = post({ post: draft({ text: "It came on Dec. 10, 2025 with a list.", claims: halves, open: [1, 2] }) });
+  const user = open("/posts/7/draft");
+  await user.click(await screen.findByRole("button", { name: "Check the claims again" }));
+  expect(last().body).toMatchObject({ do: "check_again" });
 });

@@ -1,6 +1,7 @@
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { expect, it } from "vitest";
+import leaning from "../../../tests/shared/leans.json";
 import cases from "../../../tests/shared/sentences.json";
 import { align, mark, split } from "./sentences";
 
@@ -26,6 +27,11 @@ it("takes the result away when the sentence it leans on was changed", () => {
   // Another sentence in the same place, with a result of its own
   const taken = [{ text: "It held.", before: "" }, ...claims.slice(1)];
   expect(mark("It held. That hurt. We left.", taken).map((s) => s.claim)).toEqual([0, -1, 2]);
+});
+
+it.each(leaning as [string, boolean][])("takes the result of the first sentence away when a new one stands before it, if it leans on it: %s", (text, leans) => {
+  expect(mark(text, [{ text, before: "" }])[0]!.claim).toBe(0);
+  expect(mark(`We left. ${text}`, [{ text, before: "" }])[1]!.claim).toBe(leans ? -1 : 0);
 });
 
 const schema = new Schema({

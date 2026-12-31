@@ -36,6 +36,7 @@ flowchart LR
     D -->|enough| Q[Write questions] --> A[/Your answers/] --> W[Write the draft]
     W --> L[List the claims] --> C[Check each claim] --> R[/Your decision/]
     R -->|edit or settle| L
+    R -->|ask for versions| V[Write and check versions] --> R
     R -->|approve| E[Approved text]
 ```
 
@@ -46,12 +47,25 @@ The model chooses what to do only at "Decide". There it can make at most 10 deci
 | Result | Meaning |
 |---|---|
 | Supported | A source says the same, and the quote is shown |
-| Your words | You said or typed it, or you marked it as your guess. Correcting the spelling of a sentence the model wrote does not make it yours |
+| Your words | You said or typed it, or you took it as your view. Correcting the spelling of a sentence the model wrote does not make it yours |
 | Doesn't match | A source says something else, or you never said it |
 | Not found | Every page that was tried could be read, and the parts that fit best do not say it |
 | Couldn't check | A page, a search or the model did not work, or the claim is of a kind the check cannot judge. `c` tries again |
 
-A post can only be approved when every open claim is settled: use the source's words, mark it as a guess, remove it, or say why you know it is true. Any change of the text cancels the approval, and only changed sentences are checked again.
+A post can only be approved when every open claim is settled: take a version that fits, remove it, or say why you know it is true. Any change of the text cancels the approval, and only changed sentences are checked again.
+
+## Changing the text
+
+| You type | What happens |
+|---|---|
+| `source 3` | Claim 3 is written again so that it says what its source says |
+| `said 3` | Claim 3 is written again from what you said |
+| `view 3 because small models are cheaper` | Claim 3 becomes your view, with your reason in it |
+| `shorter 3`, `plainer 3`, `change 3 less dramatic` | The same claim in other words. Without a number, the whole post |
+| `u`, `r` | Undo, redo |
+| `versions`, `restore 2` | Lists the versions, goes back to one |
+
+You see up to three versions with their results. A number takes one, Enter keeps your text. The model never changes the post by itself.
 
 ## What leaves your computer
 

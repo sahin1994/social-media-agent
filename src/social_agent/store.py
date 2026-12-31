@@ -210,7 +210,9 @@ class Store:
 
     def version(self, id: str, number: int) -> dict[str, Any]:
         """The whole post as it was."""
-        rows = self._do("SELECT post FROM versions WHERE run_id = ? AND number = ?", id, number)
+        rows = []
+        if abs(number) < 2**63:  # the largest number SQLite knows
+            rows = self._do("SELECT post FROM versions WHERE run_id = ? AND number = ?", id, number)
         if not rows:
             raise NoRun(f"{id}, version {number}")
         return json.loads(rows[0]["post"])
@@ -252,6 +254,14 @@ class Store:
     def steps(self, run_id: str) -> list[SavedStep]:
         rows = self._do("SELECT * FROM steps WHERE run_id = ? ORDER BY number", run_id)
         return [_step(row) for row in rows]
+
+    def outputs(self, run_id: str, name: str) -> list[Any]:
+        """What the steps with this name gave."""
+        rows = self._do(
+            "SELECT output FROM steps WHERE run_id = ? AND name = ? AND output IS NOT NULL",
+            run_id, name,
+        )  # fmt: skip
+        return [json.loads(row["output"]) for row in rows]
 
     def last_change(self, run_id: str) -> str:
         """Another text whenever a step, the state or the suggestion changed."""

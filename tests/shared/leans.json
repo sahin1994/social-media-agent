@@ -1,0 +1,10 @@
+[
+  ["This doubled our sales.", true],
+  ["It didn't.", true],
+  ["The team read it twice.", true],
+  ["Still, nobody left.", true],
+  ["But why?", true],
+  ["Small models are cheap.", false],
+  ["The units are itemized.", false],
+  ["We found the Item list.", false]
+]

@@ -67,8 +67,10 @@ export function Cards(props: Props) {
   clear.current = keepRoom;
   useEffect(() => () => clear.current([]), []);
 
+  const shown = useRef(""); // a card that comes back while the person types leaves them alone
+  useEffect(() => { if (focus && layer.current!.children.length > 0) shown.current = id; });
   const card = (i: number, at: number, old: string, inside: ReactNode) => (
-    <Card key={`${id}-${i}`} name={`${id}-${i}`} at={at} old={old} focus={focus && single} onClose={onClose}>{inside}</Card>
+    <Card key={`${id}-${i}`} name={`${id}-${i}`} at={at} old={old} focus={focus && single && shown.current !== id} onClose={onClose}>{inside}</Card>
   );
   return (
     <div ref={layer}>

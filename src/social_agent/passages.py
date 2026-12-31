@@ -17,6 +17,7 @@ _SHORT_FORM = re.compile(r"\b(?:vs|e\.g|i\.e|al|Dr|Mr|Mrs|Ms|approx|[A-Z])\.$")
 _BEFORE_NUMBER = re.compile(
     r"\b(?:Fig|No|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.$"  # "Dec. 10", "No. 5"
 )
+_MONTH = re.compile(r"\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.$")
 _NEW_BLOCK = re.compile(r"[-*•|#>]|\d+[.)]\s")  # a list item, table row or heading
 _COMMON = frozenset(
     "a about an and are as at be been but by can did do does for from had has have how if in into "
@@ -78,13 +79,18 @@ def _rest(source: Source) -> str:
     return "\n".join(x for x in lines if len(x.split()) > 2 or any(c.isdigit() for c in x))
 
 
-def cut_sentences(line: str) -> list[str]:
-    """Each sentence is an exact piece of the line."""
+def cut_sentences(line: str, of_source: bool = False) -> list[str]:
+    """Each sentence is an exact piece of the line.
+
+    In a source only a date is kept together. With the other rules the model judged three
+    claims of the claim test worse.
+    """
     found, start = [], 0
     for end in _SENTENCE_END.finditer(line):
         before = line[start : end.start()]
-        short = _SHORT_FORM.search(before)
-        if short or (line[end.end()].isdigit() and _BEFORE_NUMBER.search(before)):
+        short = not of_source and _SHORT_FORM.search(before)
+        number = _MONTH if of_source else _BEFORE_NUMBER
+        if short or (line[end.end()].isdigit() and number.search(before)):
             continue
         found.append(before)
         start = end.end()
@@ -96,7 +102,7 @@ def _sentences(text: str, by_line: bool = False) -> list[str]:
     blocks = _blocks(text) if by_line else [text]
     found = []
     for block in blocks:
-        for sentence in cut_sentences(" ".join(block.split())):
+        for sentence in cut_sentences(" ".join(block.split()), of_source=True):
             while len(sentence) > MAX_SENTENCE:
                 cut = sentence.rfind(" ", 0, MAX_SENTENCE + 1)
                 cut = cut if cut > 0 else MAX_SENTENCE

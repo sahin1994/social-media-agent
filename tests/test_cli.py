@@ -99,11 +99,19 @@ def test_enter_keeps_the_own_sentence(person):
     assert f"Supported: {NEW}" not in shown
 
 
+@pytest.mark.parametrize("wrong", ["3", "x", "1 9"])
+def test_a_wrong_number_is_asked_again(person, wrong):
+    typed = [*SAID, "change 3 use other words", wrong, "1"]
+    _, shown = person(*START, typed=typed, brain=with_versions(NEW))
+    assert "Type a number from 1 to 1" in shown
+    assert f"Supported: {NEW}" in shown
+
+
 def test_the_changes_of_the_whole_post_can_be_taken_together(person):
     brain = Brain()
     new = [NewSentence(number=1, text="Fixes return."), NewSentence(number=2, text="")]
     brain.changes = lambda _: Changes(changes=new)
-    _, shown = person(*START, typed=[*SAID, "change use fewer words", "1 2"], brain=brain)
+    _, shown = person(*START, typed=[*SAID, "change use fewer words", "1, 2"], brain=brain)
     assert "2  Look at it: (take it out)" in shown
     assert f"Fixes return.\n\n{FACT}\n" in shown
 

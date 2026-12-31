@@ -99,12 +99,14 @@ function Review({ draft }: { draft: Draft }) {
 
   const at = sentences[0] ?? -1;
   const claim = desk.marked[at]?.claim ?? -1;
+  // Older rules cut some sentences another way, so such a claim stands nowhere in the text
+  const lost = !changed && draft.open.some((n) => !desk.marked.some((s) => s.claim === n - 1));
   const next = draft.open.find((n) => n - 1 > claim) ?? first;
   const checking = draft.claims.filter((c) => c.kind !== "other" && !c.result).length;
   const checked = draft.claims.length > 0 && checking === 0 && post.doing !== "running";
   const max = status?.max_chars ?? 1300;
   const length = desk.text.trim().length;
-  const cards = post.suggestion && {
+  const cards = !published && post.suggestion && {
     suggestion: post.suggestion, desk, disabled: !yourTurn || old, onUse: use, onDrop: drop, onAgain: again,
   };
 
@@ -120,7 +122,8 @@ function Review({ draft }: { draft: Draft }) {
         </span>
         {changed && <button className="button" onClick={typing.throwAway}>Throw my changes away</button>}
         {changed && <button className="button main" disabled={!yourTurn || old || !desk.text.trim()} onClick={check}>Check the changes</button>}
-        {!changed && checked && next !== undefined && <button className="button" onClick={() => { go(next - 1); focusText(); }}>Go to next claim</button>}
+        {!published && checked && lost && <button className="button main" disabled={!ready} onClick={() => void tell({ do: "check_again" })}>Check the claims again</button>}
+        {!changed && !lost && checked && next !== undefined && <button className="button" onClick={() => { go(next - 1); focusText(); }}>Go to next claim</button>}
         {!changed && checked && next === undefined && <Link className="button main" to="../publish" relative="path">Preview and publish</Link>}
       </PostHeader>
       <div className="width stack">
@@ -131,6 +134,7 @@ function Review({ draft }: { draft: Draft }) {
           </p>
         </div>
         <Problem>{problem}</Problem>
+        {changed && !typing.stored && <p className="problem" role="status">This browser cannot keep what you type. Check your changes before you close or reload this page.</p>}
         <Problems draft={draft} />
         {draft.names.map((name) => (
           <div className="problem row" key={name}>
@@ -183,6 +187,7 @@ function useTyping(id: string, draft: Draft, editable: boolean, onKey: (key: Key
   const [kept] = useState(() => (editable ? keptTyping(id) : null));
   const [base, setBase] = useState(kept?.shown ?? draft.text); // the saved text the typing began with
   const wrote = useRef(kept !== null);
+  const [stored, setStored] = useState(true);
   const sent = useRef<{ text: string; edit: boolean } | null>(null);
   const desk = useDesk({ text: kept?.text ?? draft.text, claims: draft.claims, editable, onKey });
   const text = desk.text.trim();
@@ -198,16 +203,17 @@ function useTyping(id: string, draft: Draft, editable: boolean, onKey: (key: Key
     else if (sent.current?.edit && text !== base) setBase(draft.text); // typed on after it was sent
     else if (text === base || text === sent.current?.text) take();
     // Otherwise another window was faster, and the person decides
+    sent.current = null;
   }, [draft.text, desk.editor]);
 
   useEffect(() => {
-    if (changed) keepTyping(id, { text: desk.text, shown: base });
+    if (changed) setStored(keepTyping(id, { text: desk.text, shown: base }));
     else if (wrote.current) keepTyping(id, null);
     wrote.current = changed;
   }, [id, changed, desk.text, base]);
 
   return {
-    desk, changed,
+    desk, changed, stored,
     old: changed && base !== draft.text,
     keepMine: () => setBase(draft.text),
     throwAway: () => take(),

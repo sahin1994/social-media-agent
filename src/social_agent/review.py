@@ -191,7 +191,7 @@ def _accept(post: Post, suggestion: Suggestion, chosen: list[tuple[Change, Versi
         raise ReplyError("The post would be empty")
 
     asked = suggestion.request
-    own = _without_draft(post, asked.ask) if asked.how == "ask" else asked.why.strip()
+    own = _without_draft(post, asked.ask if asked.how == "ask" else asked.why)
     typed = list(dict.fromkeys([*post.typed, *([own] if own else [])]))
     # A result only counts for the exact sentence that was checked, with what it leans on
     checked = [version.claim for _, version in chosen if version.claim]

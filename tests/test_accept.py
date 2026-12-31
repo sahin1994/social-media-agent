@@ -202,6 +202,53 @@ def test_a_first_note_goes_away_when_it_is_no_longer_true(build):  # noqa: F811
     assert data["problems"] == []
 
 
+MODEL_LINE = "I lost 40 hours to this myself."
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_a_line_from_a_card_is_not_the_persons_when_they_type_it(review, ask, left):  # noqa: F811
+    review.brain.versions = lambda _: Versions(versions=[MODEL_LINE])
+    ask("ask", ask="More")
+    if left:
+        review.agent.drop(review.run)
+    text = review.agent.look(review.run)["post"]["text"]
+    data = review(do="edit", text=f"{text} {MODEL_LINE}")
+    assert MODEL_LINE not in data["typed"]
+    assert data["open"] == [4]
+
+
+def test_a_line_of_the_model_given_as_a_reason_is_not_the_persons(review, ask):  # noqa: F811
+    review(do="edit", text=f"{OPENINGS[0]} In a poll, 90% quit.")
+    review.brain.versions = lambda _: Versions(versions=["I fear that fixes fail."])
+    review.brain.compared = lambda _: Compared(sentences=[1], new_words="", answer="yes")
+    suggestion = ask("view", (2,), why=f"May was hard. {OPENINGS[0]}")
+    data = take(review, suggestion, (0, 0))
+    assert not any(OPENINGS[0].strip(".") in t for t in data["typed"])
+    assert "May was hard" in " ".join(data["typed"])
+
+
+def test_a_stopped_suggestion_never_comes_back(review, ask):  # noqa: F811
+    from social_agent.model import ModelUnavailable
+
+    def slow(_):
+        review.agent.stop()
+        review.agent.store.keep_suggestion(review.run, None)
+        raise ModelUnavailable("The model took too long")
+
+    review.brain.versions = slow
+    assert ask().state == "failed"
+    assert saved(review) is None
+    review.brain.versions = lambda _: Versions(versions=[NEW])
+    assert ask("ask", ask="More").state == "ready"  # the stop does not stay either
+
+
+def test_a_published_post_has_no_open_suggestion(review, ask):  # noqa: F811
+    review(do="approve")
+    ask("ask", ask="More")
+    review.agent.published(review.run)
+    assert saved(review) is None
+
+
 # In the app
 
 

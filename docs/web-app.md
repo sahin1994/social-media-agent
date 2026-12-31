@@ -24,10 +24,31 @@ The browser opens at `http://127.0.0.1:8060`. Another port: `--port 9000`. Web s
 | New post | Write one sentence. Add pages to read, or your own pages and repos, if you like |
 | Research | Watch the agent search, read and take notes. Pause it, stop it, carry on |
 | Questions | Answer two or three questions. What you type is saved while you type |
-| Draft and check | See each claim in the color of its result, with the quote next to it. Settle what is open, edit, ask for a change, choose another opening, undo |
+| Draft and check | Type in the post itself. Each sentence has the color of its result, with the quote next to it. Settle what is open, ask for new versions of a sentence or the whole post, choose another opening, go back to any version |
 | Publish | Read the whole text once more, choose where the sources stand, approve, copy. You post it on LinkedIn yourself |
 | Agent activity | Open every step: why it happened, what went in, what came out, how long it took, what was sent and where |
 | Settings | The model, web search, private names, light or night |
+
+## The editor
+
+You can type in the text at any time. A sentence you change turns gray, "Not checked yet", until you press "Check the changes" or Cmd+Enter. What you typed is kept in the browser until it is checked or thrown away, also when you close the window.
+
+Click a sentence, or select a few words or sentences, and a menu shows what the agent can do. The best fit for the problem comes first.
+
+| Choice | What you get |
+|---|---|
+| Match the source | The sentence written again in plain words, saying only what the source says |
+| Use what I said | The sentence written again from your own answers |
+| Make it my view | Your opinion instead of a fact. You can say why you think so, and the reason goes into the sentence |
+| Shorter, Plainer words, Something else | The same claim in other words, or your own wish |
+
+- **You choose, the agent never replaces.** Up to three versions stand in a card below the sentence, with the changed words marked. Until you take one, your text stays as it is.
+- **Each version is checked before you see the result.** "Fits" means it says what the source or you said. "Look at this one" gives the reason for a doubt. You can still take it, and then it is checked like any other sentence.
+- **The whole post** can be changed from the bar at the bottom. You get one card for each sentence with a change, and can take all that fit with one click. Taking a sentence out is never part of that click.
+- **Every decision makes a version.** Undo and redo first go through your typing, then through the versions. The list of versions shows each text and goes back to it, with its results.
+- **No web search.** New versions use only the sources, your answers and the text that are already there.
+
+Keys: Cmd+Enter checks, Cmd+K opens the menu, Cmd+Z and Shift+Cmd+Z undo and redo. On Windows and Linux it is Ctrl.
 
 ![Agent activity in the app](screens/app-activity.png)
 
@@ -47,7 +68,8 @@ flowchart LR
 - **A post is worked on once.** Each run holds a lock on a small file, so the app and the command line cannot work on the same post together. Two different posts can run at the same time.
 - **The page never decides.** Whether a text can be approved is decided in the same code as on the command line. The page also sends the text it is showing, and a decision about an older text is refused.
 - **The model's words stay the model's.** Sentences the model wrote are remembered. Putting one back by hand, correcting its spelling or quoting it in a request does not turn it into your words. Changing a number or another word does, because then you decided what it says.
-- **A change of one sentence is safe.** The model writes only that sentence, and code puts it in its place. When it was asked for the whole post, it once lost a sentence.
+- **A suggestion is never part of the post.** It is saved next to it. Only your click puts it in, and code replaces exactly the sentence it was written for. If that sentence changed in the meantime, the version is refused.
+- **Plain text only.** The editor is the open source core of [Tiptap](https://tiptap.dev). It knows paragraphs and line breaks, nothing else. Pasted text loses its formatting, and the page around it is not even read.
 
 ## Safety
 

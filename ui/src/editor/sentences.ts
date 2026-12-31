@@ -12,6 +12,9 @@ const END = /(?<=[.!?])\s+(?=["'“‘([]?[A-Z0-9])/g;
 const SHORT = /(?<![\p{L}\p{N}_])(?:vs|e\.g|i\.e|al|Dr|Mr|Mrs|Ms|approx|[A-Z])\.$/u;
 const BEFORE_NUMBER = /(?<![\p{L}\p{N}_])(?:Fig|No|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.$/u;
 
+// Words that only make sense with the sentence before, as `_LEANS` in claims.py. tests/shared/leans.json
+const LEANS = /(?<![\p{L}\p{N}_])(?:it|its|this|that|these|those|they|them|their|he|him|his|she|her|both|same)(?![\p{L}\p{N}_])|^(?:But|And|So|Yet|Still|Then|Also|Instead|However)(?![\p{L}\p{N}_])/iu;
+
 export function split(text: string): Sentence[] {
   const found: Sentence[] = [];
   for (const line of text.matchAll(/[^\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+/g)) {
@@ -69,7 +72,7 @@ export function mark(text: string, claims: Pick<Claim, "text" | "before">[]): Ma
   now.forEach((sentence, i) => {
     const place = places[i]!;
     const before = claims[place]?.before ?? "";
-    const same = !before || (i > 0 && marked[i - 1]!.claim === place - 1 && before.endsWith(now[i - 1]!.text));
+    const same = !before ? i === 0 || !LEANS.test(sentence.text) : (i > 0 && marked[i - 1]!.claim === place - 1 && before.endsWith(now[i - 1]!.text));
     marked.push({ ...sentence, claim: place >= 0 && same ? place : -1 });
   });
   return marked;

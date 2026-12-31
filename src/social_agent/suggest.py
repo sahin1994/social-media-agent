@@ -531,9 +531,12 @@ def _checked(
     own_sources: Sequence[Source],
     model: Model,
 ) -> Claim:
+    of_self = speaks_of_self(f"{before} {text}")
     kind = {"source": "fact", "said": "own", "view": "own"}.get(
-        request.how, sure_kind(text, old.kind, speaks_of_self(f"{before} {text}"))
+        request.how, sure_kind(text, old.kind, of_self)
     )
+    if kind == "other" and not text.endswith("?"):  # a question may have become a claim
+        kind = "own" if of_self else "fact"
     claim = Claim(text=text, before=before, kind=kind)
     if request.how == "view":
         return _as_view(claim, old, request.why, model)
@@ -546,6 +549,8 @@ def _checked(
             unsure = same.verdict == Verdict.COULDNT_CHECK
             reason = same.reason if unsure else named
             return claim.model_copy(update={"result": same.verdict, "reason": reason})
+        if old.kind == "other":  # it still claims nothing
+            return claim.model_copy(update={"kind": "other"})
         if not old.open and old.result:
             return old.model_copy(update={"text": text, "before": before, "added": ""})
     return check(claim, words, sources, own_sources, [], model, lambda _: ([], []))

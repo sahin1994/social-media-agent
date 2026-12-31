@@ -266,7 +266,7 @@ def _suggestion(agent: Agent, run_id: str, request: Request) -> dict[str, Any] |
         agent.check_suggestion(run_id, request)
         made = agent.suggest(run_id, request)
     except (ReplyError, KeyboardInterrupt) as e:
-        print(f"\n{e or 'Stopped.'}")
+        print(f"\n{str(e) or 'Stopped.'}")
         return None
     if made.problem:
         print(f"\n{made.problem}")
@@ -282,13 +282,17 @@ def _suggestion(agent: Agent, run_id: str, request: Request) -> dict[str, Any] |
         if version.reason:
             print(f"       {version.reason}")
     several = ", several numbers" if len(made.changes) > 1 else ""
-    line = _ask(f"\nWhich one? (a number{several}, or Enter to keep yours) > ") or ""
-    chosen = [int(n) for n in line.split() if n.isdigit() and 1 <= int(n) <= len(choices)]
-    if not chosen:
-        agent.drop(run_id)
-        print("Yours stays.")
-        return None
-    picks = [list(choices[n - 1]) for n in chosen]
+    while True:
+        line = _ask(f"\nWhich one? (a number{several}, or Enter to keep yours) > ") or ""
+        chosen = line.replace(",", " ").split()
+        if not chosen:
+            agent.drop(run_id)
+            print("Yours stays.")
+            return None
+        if all(n in map(str, range(1, len(choices) + 1)) for n in chosen):
+            break
+        print(f"Type a number from 1 to {len(choices)}, or only Enter.")
+    picks = [list(choices[int(n) - 1]) for n in dict.fromkeys(chosen)]
     return {"do": "accept", "suggestion": made.id, "picks": picks}
 
 

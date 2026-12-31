@@ -31,8 +31,8 @@ it.each(["One.", "One.\n\nTwo.", "One.\nTwo.\n\n\n\nThree.", "One.\n\n\nTwo.", "
 });
 
 it("shows the result of each sentence, and only a changed one loses it", () => {
-  open("It broke. It held.\n\nWhy?", [claim("It broke."), claim("It held.", { result: "Not found" }), claim("Why?", { kind: "other", result: null })]);
-  expect(spans()).toEqual([["It broke.", "here supported"], ["It held.", "missing"], ["Why?", "plain"]]);
+  open("It broke. We held.\n\nWhy?", [claim("It broke."), claim("We held.", { result: "Not found" }), claim("Why?", { kind: "other", result: null })]);
+  expect(spans()).toEqual([["It broke.", "here supported"], ["We held.", "missing"], ["Why?", "plain"]]);
   type(5, "really ");
   expect(spans()[0]![1]).toBe("changed here");
   expect(spans()[1]![1]).toBe("missing");

@@ -6,8 +6,8 @@ The [design](design.md) says what the product does. This page says in what order
 |---|---|---|
 | 1. Claim test | We know which local model can judge claims, with scores | [Done](plans/01-claim-test.md) |
 | 2. Agent without a screen | One command turns a topic into a checked draft | [Done](plans/02-agent.md), see [the guide](agent.md) |
-| 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | Next |
-| 4. Topics and voice | Today and Your voice work from real sources | After part 3 |
+| 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | [Done](plans/03-web-app.md), then a [new editor](plans/04-editor.md), see [the guide](web-app.md) |
+| 4. Topics and voice | Today and Your voice work from real sources | Next |
 | 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
 | 6. Release | Hidden test, demo mode, fresh install | Last |
 
@@ -38,6 +38,7 @@ The [design](design.md) says what the product does. This page says in what order
 
 - FastAPI sends live steps to a React app. One Python process serves both.
 - Screens: New post, Research, Questions, Draft and check, Publish, Agent activity and Settings. There is no separate first setup: the screens say what is missing and how to get it.
+- **New editor, built 2026-12-31.** Typing happens in the colored text, and the agent writes versions to choose from. The first editor only put "My guess:" in front of a sentence or pasted the line of the source, and that read badly.
 - Editing a sentence clears its result. Approval belongs to one exact text.
 - The app accepts requests only from the same computer and its own pages.
 

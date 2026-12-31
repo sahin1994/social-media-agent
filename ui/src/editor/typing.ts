@@ -6,10 +6,28 @@ export interface Typing {
   shown: string; // the saved text it began with
 }
 
-export const keptTyping = (id: string): Typing | null => JSON.parse(localStorage.getItem(`typing-${id}`) ?? "null");
+const inMemory = new Map<string, Typing>(); // for a browser that stores nothing, until the window is closed
 
-export const keepTyping = (id: string, typing: Typing | null) =>
-  typing ? localStorage.setItem(`typing-${id}`, JSON.stringify(typing)) : localStorage.removeItem(`typing-${id}`);
+export function keptTyping(id: string): Typing | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(`typing-${id}`) ?? "null");
+    if (typeof kept?.text === "string" && typeof kept.shown === "string") return kept;
+  } catch { /* blocked or damaged */ }
+  return inMemory.get(id) ?? null;
+}
+
+/** Says whether it would still be there after the window was closed. */
+export function keepTyping(id: string, typing: Typing | null): boolean {
+  if (typing) inMemory.set(id, typing);
+  else inMemory.delete(id);
+  try {
+    if (typing) localStorage.setItem(`typing-${id}`, JSON.stringify(typing));
+    else localStorage.removeItem(`typing-${id}`);
+    return true;
+  } catch {
+    return typing === null;
+  }
+}
 
 export function isUnsaved(id: string, draft: Draft): boolean {
   const kept = keptTyping(id);

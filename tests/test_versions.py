@@ -7,6 +7,7 @@ from test_app import kit, reply_to, start, web  # noqa: F401
 from test_graph import ANSWERS, FACT, STUDY, Brain, build  # noqa: F401
 
 from social_agent.review import Post, ReplyError, restored
+from social_agent.store import NoRun
 
 
 @pytest.fixture
@@ -141,3 +142,25 @@ def test_one_version_can_be_looked_at(web):  # noqa: F811
     assert [c["result"] for c in seen["claims"]] == [c["result"] for c in post["claims"]]
     assert "written" not in json.dumps(seen)
     assert web.get(f"/api/posts/{id}/versions/7").status_code == 404
+
+
+def test_a_huge_number_is_no_version(review):
+    with pytest.raises(ReplyError, match="no such version"):
+        review(do="restore", version=10**30)
+    with pytest.raises(NoRun):
+        review.agent.look_at_version(review.run, 10**30)
+
+
+def test_a_post_that_was_cut_by_older_rules_is_cut_again(review):
+    """Before, "Dec. 10" ended a sentence, so one sentence had two claims."""
+    first = review(do="edit", text="The list came out on Dec. 10 in Rome.")
+    halves = [
+        {**first["claims"][0], "text": t} for t in ("The list came out on Dec.", "10 in Rome.")
+    ]
+    config = {"configurable": {"thread_id": review.run}}
+    state = review.agent._graph.get_state(config).values
+    old = {**state["post"], "claims": halves}
+    review.agent._graph.update_state(config, {"post": old}, as_node="check_next")
+    assert review.agent.go_on(review.run).data["open"] == [1, 2]
+    data = review(do="check_again")
+    assert [c["text"] for c in data["claims"]] == [first["text"]]
