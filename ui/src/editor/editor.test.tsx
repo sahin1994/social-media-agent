@@ -107,4 +107,7 @@ it("marks the words that are new and the ones that are gone", () => {
     now: [{ text: "It ", other: false }, { text: "often ", other: true }, { text: "failed in runs.", other: false }],
   });
   expect(compare("Old.", "").now).toEqual([]);
+  // One or two words between changed ones would only make it hard to read
+  expect(compare("Instead, it forgot to answer in the right format.", "Still, it couldn't match the structure I wanted.").now)
+    .toEqual([{ text: "Still, it couldn't match the structure I wanted.", other: true }]);
 });

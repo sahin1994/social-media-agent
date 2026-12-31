@@ -164,6 +164,7 @@ function Review({ draft }: { draft: Draft }) {
           <div className="side-notes stack">
             <AgentNow quiet />
             <Side draft={draft} sentence={desk.marked[at]?.text ?? ""} number={claim} tested={status?.model.tested ?? true} disabled={!ready} tell={(reply) => void tell(reply)} onGo={(n) => { go(n); focusText(); }} />
+            <Link className="link" to={`/activity/${id}`}>Show what the agent did</Link>
           </div>
         </div>
         {!published && (
@@ -243,7 +244,6 @@ interface BarProps {
 
 /** What concerns the whole post. */
 function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, onThrowAway, onVersions }: BarProps) {
-  const { id } = usePostFrame();
   const [ask, setAsk] = useState("");
   const { openings } = draft;
   const at = openings.indexOf(draft.opening);
@@ -256,11 +256,11 @@ function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, o
   return (
     <section className="bar" aria-label="Change the whole post">
       <form onSubmit={change}>
-        <input aria-label="Ask for a change of the whole post" placeholder="Ask for a change of the whole post" maxLength={500} value={ask} onChange={(e) => setAsk(e.target.value)} />
+        <input aria-label="Ask for a change of the whole post" placeholder="Change the whole post" maxLength={500} value={ask} onChange={(e) => setAsk(e.target.value)} />
         {ask.trim() ? <button className="button main" disabled={disabled}>Write it</button> : (
           <>
-            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("shorter", "")}>Make it shorter</button>
-            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("plainer", "")}>Use plainer words</button>
+            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("shorter", "")}>Shorter</button>
+            <button type="button" className="button" disabled={disabled} onClick={() => void onAsk("plainer", "")}>Plainer</button>
           </>
         )}
       </form>
@@ -271,11 +271,12 @@ function Bar({ draft, desk, disabled, ready, onAsk, onOpening, onUndo, onRedo, o
           <button className="icon-button" aria-label="Next opening" disabled={!ready} onClick={() => turn(1)}><Icon name="right" /></button>
         </span>
       )}
-      <button className="button" disabled={!desk.canUndo && !(ready && draft.can_undo)} onClick={onUndo}>Undo</button>
-      <button className="button" disabled={!desk.canRedo && !(ready && draft.can_redo)} onClick={onRedo}>Redo</button>
+      <span className="turn">
+        <button className="icon-button" aria-label="Undo" title="Undo" disabled={!desk.canUndo && !(ready && draft.can_undo)} onClick={onUndo}><Icon name="undo" size={20} /></button>
+        <button className="icon-button" aria-label="Redo" title="Redo" disabled={!desk.canRedo && !(ready && draft.can_redo)} onClick={onRedo}><Icon name="redo" size={20} /></button>
+      </span>
       {onThrowAway && <button className="button" onClick={onThrowAway}>Throw my changes away</button>}
-      <button className="button" onClick={onVersions}>{count(draft.versions.length, "version")}</button>
-      <Link className="button" to={`/activity/${id}`}>Show what the agent did</Link>
+      {draft.versions.length > 0 && <button className="button" onClick={onVersions}>{count(draft.versions.length, "version")}</button>}
     </section>
   );
 }

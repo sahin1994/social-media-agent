@@ -24,5 +24,12 @@ function join(words: string[], other: (i: number) => boolean): Piece[] {
     if (last && last.other === other(i)) last.text += text;
     else pieces.push({ text, other: other(i) });
   });
-  return pieces;
+  // One or two words between changed ones would only make it hard to read
+  return pieces.reduce<Piece[]>((all, piece, i) => {
+    const between = i > 0 && i < pieces.length - 1 && !piece.other && piece.text.trim().split(/\s+/).length < 3;
+    const last = all.at(-1);
+    if (last?.other && (piece.other || between)) last.text += piece.text;
+    else all.push(piece);
+    return all;
+  }, []);
 }

@@ -195,7 +195,10 @@ def _accept(post: Post, suggestion: Suggestion, chosen: list[tuple[Change, Versi
     typed = list(dict.fromkeys([*post.typed, *([own] if own else [])]))
     # A result only counts for the exact sentence that was checked, with what it leans on
     checked = [version.claim for _, version in chosen if version.claim]
-    return _changed(post, text, typed=typed, claims=[*post.claims, *checked])
+    # In the order of the text, so that a screen can show them before they are listed again
+    order = {s: i for i, s in reversed(list(enumerate(split_draft(text))))}
+    claims = sorted([*post.claims, *checked], key=lambda c: order.get(c.text, len(order)))
+    return _changed(post, text, typed=typed, claims=claims)
 
 
 def _edited(post: Post, text: str) -> Post:

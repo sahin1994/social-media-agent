@@ -9,6 +9,8 @@ const PATHS = {
   minus: "M6 12h12",
   left: "M14 6l-6 6 6 6",
   right: "M10 6l6 6-6 6",
+  undo: "M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3",
+  redo: "M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h3",
   bin: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
   busy: "M12 3a9 9 0 1 0 9 9",
 };

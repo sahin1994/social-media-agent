@@ -23,6 +23,9 @@ it("takes the result away when the sentence it leans on was changed", () => {
   const claims = [{ text: "It broke.", before: "" }, { text: "That hurt.", before: "It broke." }, { text: "We left.", before: "" }];
   expect(mark("It broke. That hurt. We left.", claims).map((s) => s.claim)).toEqual([0, 1, 2]);
   expect(mark("It held. That hurt. We left.", claims).map((s) => s.claim)).toEqual([-1, -1, 2]);
+  // Another sentence in the same place, with a result of its own
+  const taken = [{ text: "It held.", before: "" }, ...claims.slice(1)];
+  expect(mark("It held. That hurt. We left.", taken).map((s) => s.claim)).toEqual([0, -1, 2]);
 });
 
 const schema = new Schema({

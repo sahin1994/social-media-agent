@@ -224,3 +224,15 @@ def test_a_removed_sentence_is_remembered_whoever_drafted_the_post():
     p = do(p, do="edit", text="Fixes come back.")
     assert INVENTED in p.written
     assert "I was there." not in p.written
+
+
+def test_a_taken_version_stands_with_its_result_where_the_old_sentence_was():
+    p = post()
+    new = Claim(text="It hurts a lot.", kind="own", result=Verdict.YOUR_WORDS)
+    asked = Request(how="ask", sentences=[2], ask="More", text=p.text, shown=p.text)
+    version = Version(text=new.text, state="fits", claim=new)
+    made = Suggestion(
+        id="x", request=asked, changes=[Change(number=2, old="It hurts.", versions=[version])]
+    )
+    done = do(p, made=made, do="accept", suggestion="x", picks=[[0, 0]])
+    assert [c.text for c in done.claims][:3] == [p.claims[0].text, new.text, p.claims[2].text]

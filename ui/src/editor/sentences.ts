@@ -68,8 +68,8 @@ export function mark(text: string, claims: Pick<Claim, "text" | "before">[]): Ma
   const marked: Marked[] = [];
   now.forEach((sentence, i) => {
     const place = places[i]!;
-    const leans = place >= 0 && claims[place]!.before !== "";
-    const same = !leans || (i > 0 && marked[i - 1]!.claim === place - 1);
+    const before = claims[place]?.before ?? "";
+    const same = !before || (i > 0 && marked[i - 1]!.claim === place - 1 && before.endsWith(now[i - 1]!.text));
     marked.push({ ...sentence, claim: place >= 0 && same ? place : -1 });
   });
   return marked;
