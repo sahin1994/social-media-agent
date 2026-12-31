@@ -37,15 +37,18 @@ from social_agent.review import (
     ReplyError,
     apply,
     changed_by_model,
+    check_shown,
     final_text,
+    name_of,
     names_left,
     replace_sentence,
+    restored,
     sources_text,
     why_not,
 )
 from social_agent.search import Search, SearchBlocked, SearchOff
 from social_agent.sources import Source
-from social_agent.store import SavedStep, State, Store
+from social_agent.store import NoRun, SavedStep, State, Store, Version
 from social_agent.web import SourceBlocked, check_address
 from social_agent.writing import change_text, work_of, write_draft, write_questions
 
@@ -205,8 +208,14 @@ class Agent:
         self._stop_now()
 
     def waiting(self, run_id: str) -> Waiting | None:
-        found = self._graph.get_state(_config(run_id)).interrupts
-        return Waiting(**found[0].value) if found else None
+        found = self._graph.get_state(_config(run_id))
+        if not found.interrupts:
+            return None
+        waiting = found.interrupts[0].value
+        if waiting["kind"] == "review":  # a new private name counts at once
+            data = self._shown(found.values, Post(**found.values["post"]))
+            return Waiting(kind="review", data=data)
+        return Waiting(**waiting)
 
     def doing(self, run_id: str) -> Literal["running", "waiting", "stopped", "done"]:
         run = self.store.run(run_id)
@@ -233,6 +242,11 @@ class Agent:
             "blocked": state.get("blocked", []),
             "post": self._shown(state, Post(**state["post"])) if state.get("post") else None,
         }
+
+    def look_at_version(self, run_id: str, number: int) -> dict[str, Any]:
+        """An older text with its results."""
+        post = Post(**self.store.version(self.store.run(run_id).id, number))
+        return post.model_dump(mode="json", include={"text", "claims"})
 
     def published(self, run_id: str) -> None:
         """The person says that they posted the approved text."""
@@ -273,7 +287,7 @@ class Agent:
                 raise ReplyError(f"An answer is too long. Use at most {MAX_ANSWER} characters")
         else:
             state = self._graph.get_state(_config(run_id)).values
-            self._apply(state, reply)
+            self._apply(state, Post(**state["post"]), reply)
 
     # The steps
 
@@ -513,7 +527,8 @@ class Agent:
             step.output = {**draft.model_dump(), "problems": problems}
         opening = draft.openings[0]
         text = f"{opening}\n\n{draft.body}"
-        post = Post(text=text, openings=draft.openings, opening=opening)
+        post = Post(text=text, openings=draft.openings, opening=opening, version=1)
+        self._keep(state, post, 0, "First draft")
         return {"problems": problems, "post": post.model_dump(mode="json")}
 
     def _list_claims(self, state: RunState) -> RunState:
@@ -584,9 +599,15 @@ class Agent:
         post = Post(**state["post"])
         if not post.approved:
             self._to(state, "in review")
-        reply = interrupt({"kind": "review", "data": self._shown(state, post)})
+        if not post.version:
+            post.version = 1
+            self._keep(state, post, 0, "The text so far")
+        self._keep(state, post)  # now it has its results
+        reply = interrupt({"kind": "review"})
         with self._step(state, "Your decision", "waiting for you", "", reply):
-            new = self._apply(state, reply)
+            new = self._apply(state, post, reply)
+        if new.text != post.text and new.version == post.version:
+            new = self._new_version(state, post, new, name_of(reply))
         if reply["do"] == "change":
             return {"change": reply, "not_changed": ""}
         if new.approved and not post.approved:
@@ -621,15 +642,44 @@ class Agent:
             problem = "The model changed nothing. Say it differently"
             return {"change": None, "not_changed": problem}
         new = changed_by_model(post, change["ask"], text)
+        new = self._new_version(state, post, new, "Changed as you asked")
         if post.approved:
             self.store.cancel_approval(state["run_id"])
         return {"change": None, "problems": problems, "post": new.model_dump(mode="json")}
 
     # Helpers
 
-    def _apply(self, state: RunState, reply: dict[str, Any]) -> Post:
+    def _keep(self, state: RunState, post: Post, parent: int = 0, what: str = "") -> None:
+        kept = post.model_dump(mode="json")
+        self.store.keep_version(state["run_id"], post.version, parent, what, kept)
+
+    def _new_version(self, state: RunState, old: Post, new: Post, what: str) -> Post:
+        last = self.store.versions(state["run_id"])[-1].number
+        new = new.model_copy(update={"version": last + 1})
+        self._keep(state, new, old.version, what)
+        return new
+
+    def _go_back(self, run_id: str, post: Post, reply: dict[str, Any]) -> Post:
+        check_shown(post, reply)
+        parent, child = _next_to(post, self.store.versions(run_id))
+        match reply:
+            case {"do": "undo"}:
+                number, problem = parent, "There is nothing to undo"
+            case {"do": "redo"}:
+                number, problem = child, "There is nothing to redo"
+            case _:
+                number, problem = reply.get("version"), "There is no such version"
+        try:
+            if type(number) is not int:
+                raise NoRun(number)
+            return restored(post, Post(**self.store.version(run_id, number)))
+        except NoRun as e:
+            raise ReplyError(problem) from e
+
+    def _apply(self, state: RunState, post: Post, reply: dict[str, Any]) -> Post:
+        if reply.get("do") in ("undo", "redo", "restore"):
+            return self._go_back(state["run_id"], post, reply)
         titles = {p["id"]: p["title"] for p in state.get("kept", [])}
-        post = Post(**state["post"])
         cited = self._cited(state, post)
         return apply(post, reply, self.profile.never_mention, titles, cited)
 
@@ -643,9 +693,13 @@ class Agent:
     def _shown(self, state: RunState, post: Post) -> dict[str, Any]:
         """Everything a screen needs."""
         cited, private = self._cited(state, post), self.profile.never_mention
+        versions = self.store.versions(state["run_id"])
+        parent, child = _next_to(post, versions)
         return {
-            **post.model_dump(mode="json", exclude={"before", "written"}),
-            "can_undo": post.before is not None,
+            **post.model_dump(mode="json", exclude={"written"}),
+            "versions": [v.model_dump() for v in versions],
+            "can_undo": parent > 0,
+            "can_redo": child > 0,
             "final": final_text(post, cited),
             "comment": sources_text(cited) if post.cite == "comment" and cited else "",
             "problems": state.get("problems", []),
@@ -663,6 +717,12 @@ class Agent:
     def _noted(self, state: RunState) -> tuple[list[Note], list[Source]]:
         notes = [Note(**n) for n in state.get("notes", [])]
         return notes, self._sources(state, state.get("kept", []))
+
+
+def _next_to(post: Post, versions: Sequence[Version]) -> tuple[int, int]:
+    """The version this one was made from, and the newest one made from this. 0 if there is none."""
+    parent = next((v.parent for v in versions if v.number == post.version), 0)
+    return parent, max((v.number for v in versions if v.parent == post.version > 0), default=0)
 
 
 def _check_links(links: Sequence[str], room: int) -> None:

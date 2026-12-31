@@ -215,6 +215,10 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         worker.run(id, given)
         return look(id)
 
+    @app.get("/api/posts/{id}/versions/{number}")
+    def version(id: str, number: int) -> dict[str, Any]:
+        return reader.agent().look_at_version(id, number)
+
     @app.post("/api/posts/{id}/continue")
     def go_on(id: str) -> dict[str, Any]:
         agent = reader.agent()

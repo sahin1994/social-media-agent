@@ -203,26 +203,6 @@ def test_a_private_name_in_a_source_stops_the_approval(source):
     assert do(left_out, ["Acme"], [source], do="approve").approved
 
 
-def test_undo_brings_back_the_text_and_its_results():
-    p = post(results=BAD)
-    removed = do(p, do="settle", claim=3, how="remove")
-    back = do(removed, do="undo")
-    assert (back.text, back.claims, back.typed) == (p.text, p.claims, [])
-    with pytest.raises(ReplyError, match="undo"):
-        do(back, do="undo")
-
-
-def test_undo_never_makes_the_words_of_the_model_the_persons_own():
-    edited = do(post(), do="edit", text="I typed this.")
-    assert edited.typed == ["I typed this."]
-    assert do(edited, do="undo").typed == []
-
-
-def test_undo_never_brings_back_an_approval():
-    p = do(post(), do="approve")
-    assert not do(do(p, do="edit", text="New."), do="undo").approved
-
-
 INVENTED = "I tested it on fourty repos."
 
 
@@ -251,12 +231,6 @@ def test_a_request_that_repeats_a_sentence_of_the_draft_does_not_make_it_theirs(
     typed = changed_by_model(p, ask, "Fixes come back.").typed
     assert "fourty" not in " ".join(typed)
     assert "It was in May." in " ".join(typed)
-
-
-def test_what_the_model_wrote_is_remembered_after_undo():
-    p = changed_by_model(post(), "Shorter", INVENTED)
-    back = do(p, do="undo")
-    assert do(back, do="edit", text=f"{TEXT} {INVENTED}").typed == []
 
 
 def test_a_removed_sentence_is_remembered_whoever_drafted_the_post():

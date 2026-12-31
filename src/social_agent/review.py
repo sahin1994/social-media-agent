@@ -31,7 +31,7 @@ class Post(BaseModel):
     allowed: list[str] = []  # private names the person allowed for this post
     approved: bool = False
     cite: Literal["end", "comment", "none"] = "end"  # where the sources are shown
-    before: dict[str, Any] | None = None  # the post before the last change of its text
+    version: int = 0  # 0 if it was written before versions were kept
 
 
 def sources_text(sources: Sequence[dict[str, str]]) -> str:
@@ -79,8 +79,7 @@ def apply(
 
     `titles` names all sources of the run. `sources` are the ones that are shown to readers.
     """
-    if reply.get("shown", post.text) != post.text:
-        raise ReplyError("The post was changed in another window. Look at it again first")
+    check_shown(post, reply)
     match reply:
         case {"do": "edit", "text": str(text)}:
             if not text.strip():
@@ -106,12 +105,6 @@ def apply(
             if not isinstance(number, int) or not 0 <= number <= len(post.claims):
                 raise ReplyError(f"There is no sentence {number}")
             return post
-        case {"do": "undo"}:
-            if not post.before:
-                raise ReplyError("There is nothing to undo")
-            # Not an edit: the old text may be the model's, so it never counts as typed
-            kept = {"cite": post.cite, "written": _written(post), "approved": False}
-            return Post(**post.before).model_copy(update=kept)
         case {"do": "cite", "where": "end" | "comment" | "none" as where}:
             if where == post.cite:
                 return post
@@ -129,6 +122,33 @@ def apply(
                 raise ReplyError(". ".join(reasons))
             return post.model_copy(update={"approved": True})
     raise ReplyError(f"This cannot be done: {reply}")
+
+
+def check_shown(post: Post, reply: dict[str, Any]) -> None:
+    """What the person decides is about the text they saw."""
+    if reply.get("shown", post.text) != post.text:
+        raise ReplyError("The post was changed in another window. Look at it again first")
+
+
+def restored(post: Post, saved: Post) -> Post:
+    """An older version with its results. It is not an edit, so nothing of it counts as typed.
+
+    What the person decided about the post and not about its text stays as it is now.
+    """
+    kept = {"cite": post.cite, "allowed": post.allowed, "written": _written(post)}
+    return saved.model_copy(update={**kept, "approved": False})
+
+
+def name_of(reply: dict[str, Any]) -> str:
+    """What the list of versions says about a change."""
+    match reply:
+        case {"do": "edit"}:
+            return "You edited the text"
+        case {"do": "open_with"}:
+            return "Another opening"
+        case {"do": "settle", "how": "remove"}:
+            return "A sentence was removed"
+    return "A sentence was changed"
 
 
 def changed_by_model(post: Post, ask: str, text: str) -> Post:
@@ -252,9 +272,8 @@ def _reworded(post: Post, index: int, words: str, done: dict[str, Any]) -> Post:
 
 
 def _changed(post: Post, text: str, **more: Any) -> Post:
-    before = post.model_dump(mode="json", exclude={"before"})
-    kept = {"before": before, "written": _written(post)}
-    return post.model_copy(update={"text": text, "approved": False, **kept, **more})
+    kept = {"approved": False, "written": _written(post)}
+    return post.model_copy(update={"text": text, **kept, **more})
 
 
 def replace_sentence(text: str, index: int, new: str) -> str:

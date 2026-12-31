@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS sources (run_id INTEGER, id TEXT, source TEXT, PRIMAR
 CREATE TABLE IF NOT EXISTS searches (
     at REAL, run_id INTEGER, query TEXT, engine TEXT, results TEXT);
 CREATE TABLE IF NOT EXISTS answers (run_id INTEGER PRIMARY KEY, answers TEXT);
+CREATE TABLE IF NOT EXISTS versions (
+    run_id INTEGER, number INTEGER, parent INTEGER, what TEXT, created REAL, post TEXT,
+    PRIMARY KEY (run_id, number));
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
 
@@ -53,6 +56,15 @@ class Run(BaseModel):
     state: State
     note: str
     approved_text: str | None
+
+
+class Version(BaseModel):
+    """The text of a post at one time. `parent` is the version it was made from, or 0."""
+
+    number: int
+    parent: int
+    what: str
+    created: float
 
 
 class SavedStep(BaseModel):
@@ -171,12 +183,36 @@ class Store:
 
     def delete_run(self, id: str) -> None:
         self._do("DELETE FROM runs WHERE id = ?", id)
-        for table in ("steps", "sources", "answers"):
+        for table in ("steps", "sources", "answers", "versions"):
             self._do(f"DELETE FROM {table} WHERE run_id = ?", id)
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
         self._do("PRAGMA wal_checkpoint(TRUNCATE)")
         (self.path.parent / "locks" / str(int(id))).unlink(missing_ok=True)
+
+    # Versions of a post
+
+    def keep_version(self, id: str, number: int, parent: int, what: str, post: dict) -> None:
+        """If the version is there already, only its results are new."""
+        self._do(
+            "INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT DO UPDATE SET post = excluded.post",
+            id, number, parent, what, time.time(), _json(post),
+        )  # fmt: skip
+
+    def versions(self, id: str) -> list[Version]:
+        rows = self._do(
+            "SELECT number, parent, what, created FROM versions WHERE run_id = ? ORDER BY number",
+            id,
+        )
+        return [Version(**dict(row)) for row in rows]
+
+    def version(self, id: str, number: int) -> dict[str, Any]:
+        """The whole post as it was."""
+        rows = self._do("SELECT post FROM versions WHERE run_id = ? AND number = ?", id, number)
+        if not rows:
+            raise NoRun(f"{id}, version {number}")
+        return json.loads(rows[0]["post"])
 
     # Steps
 

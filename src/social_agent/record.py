@@ -97,6 +97,8 @@ def _decision(reply: dict[str, Any]) -> str:
             return f"Chose opening {reply.get('number')}"
         case "allow_name":
             return f"Allowed the name {reply.get('name')}"
+        case "restore":
+            return f"Went back to version {reply.get('version')}"
         case "cite":
             return f"Sources: {reply.get('where')}"
         case "change":
@@ -106,6 +108,7 @@ def _decision(reply: dict[str, Any]) -> str:
                 "approve": "Approved the text",
                 "edit": "Edited the text",
                 "undo": "Took the last change back",
+                "redo": "Made the change again",
                 "check_again": "Asked to check again",
             }
             return told.get(str(do), "")
