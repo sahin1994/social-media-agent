@@ -132,7 +132,7 @@ def write_questions(
     idea: str, notes: Sequence[Note], sources: Sequence[Source], model: Model
 ) -> list[str]:
     try:
-        answer = model.ask(_ASK.format(idea=idea, notes=_facts(notes, sources)), Questions)
+        answer = model.ask(_ASK.format(idea=idea, notes=facts_of(notes, sources)), Questions)
     except ModelUnavailable:
         raise
     except ModelError:
@@ -152,17 +152,17 @@ def write_draft(
     parts = {
         "idea": idea,
         "said": "\n".join(f"- {s}" for s in said) or "- nothing",
-        "notes": _facts(notes, sources),
+        "notes": facts_of(notes, sources),
         "self_rule": _SELF_SAID if said else _SELF_SILENT,
-        "rules": _part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
-        "samples": _part(
+        "rules": part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
+        "samples": part(
             "Posts the person wrote before. Copy how they sound, not what they say",
             [f"<post>\n{s[:2000].translate(NO_TAGS)}\n</post>" for s in profile.samples[:3]],
         ),
     }
     draft = _clean(model.ask(_WRITE.format(**parts, again=""), Draft))
     if problems := _problems(draft, said, notes, sources):
-        again = _part(
+        again = part(
             "You wrote the draft below. Write it again and change this",
             [f"- {p}" for p in problems] + ["", *draft.openings, "", draft.body],
         )
@@ -196,10 +196,10 @@ def change_text(
         ask=ask,
         sentence=f"The sentence: {sentence}\n" if sentence else "",
         said="\n".join(f"- {s}" for s in said) or "- nothing",
-        notes=_facts(notes, sources),
-        rules=_part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
+        notes=facts_of(notes, sources),
+        rules=part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
     )
-    changed = _plain(model.ask(prompt, ChangedSentence if sentence else Changed).text)
+    changed = plain(model.ask(prompt, ChangedSentence if sentence else Changed).text)
     if not changed:
         raise ModelError("The model wrote no text")
     if sentence:
@@ -207,9 +207,9 @@ def change_text(
         others = [p for p in _SENTENCES.split(text) if p != sentence and len(p.split()) > 2]
         if any(p in changed for p in others):
             raise ModelError("The model changed more than this sentence")
-    copied = [c for c in _copied(changed, notes) if c not in text]
-    listed = f"Copied from a source without quotation marks: {' / '.join(copied)}"
-    return changed, [listed] if copied else []
+    rows = [c for c in copied(changed, _quotes(notes)) if c not in text]
+    listed = f"Copied from a source without quotation marks: {' / '.join(rows)}"
+    return changed, [listed] if rows else []
 
 
 def _problems(
@@ -227,34 +227,38 @@ def _problems(
     for host in {httpx.URL(s.url).host for s in sources}:
         author = re.search(rf"\b{_STUDY} (?:by|from|of) {re.escape(host)}", text, re.IGNORECASE)
         checks.append((author, f'{host} is only the site. Write "according to {host}"'))
-    if copied := _copied(text, notes):
-        listed = " / ".join(copied)
+    if rows := copied(text, _quotes(notes)):
+        listed = " / ".join(rows)
         checks.append((True, f"Copied from a source without quotation marks: {listed}"))
     return [problem for found, problem in checks if found]
 
 
-def _copied(text: str, notes: Sequence[Note]) -> list[str]:
+def _quotes(notes: Sequence[Note]) -> list[str]:
+    return [q.text for n in notes for q in n.quotes]
+
+
+def copied(text: str, theirs: Sequence[str], row: int = MAX_COPIED) -> list[str]:
     """Lines of the draft with a long row of words that stands the same in a source."""
 
     def rows(words: str) -> set[tuple[str, ...]]:
         found = re.findall(r"[\w%]+", words.lower())
-        return {tuple(found[i : i + MAX_COPIED]) for i in range(len(found) - MAX_COPIED + 1)}
+        return {tuple(found[i : i + row]) for i in range(len(found) - row + 1)}
 
-    theirs = {row for n in notes for q in n.quotes for row in rows(q.text)}
+    known = {r for words in theirs for r in rows(words)}
     own = re.sub(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d', '""', text)
-    return [s for s in _SENTENCES.split(own) if rows(s) & theirs]
+    return [s for s in _SENTENCES.split(own) if rows(s) & known]
 
 
 def _clean(draft: Draft) -> Draft:
-    openings = [o for o in (" ".join(_plain(o).split()) for o in draft.openings) if o]
-    body = _plain(draft.body)
+    openings = [o for o in (" ".join(plain(o).split()) for o in draft.openings) if o]
+    body = plain(draft.body)
     # An opening is put before the text, so the text must not begin with one
     for opening in openings:
         body = body.removeprefix(opening).lstrip() or body
     return Draft(openings=openings, body=body)
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     text = text.replace("**", "")
     text = re.sub(r"\s*\u2014\s*", ", ", text)  # a long dash is rarely typed by a person
     return re.sub(r"\n\s*\n\s*", "\n\n", text).strip()
@@ -266,7 +270,7 @@ def work_of(title: str) -> str:
     return " ".join(title.lower().split())
 
 
-def _facts(notes: Sequence[Note], sources: Sequence[Source]) -> str:
+def facts_of(notes: Sequence[Note], sources: Sequence[Source]) -> str:
     # A study and the page about it often have the same title. Shown as two sources,
     # the model writes about two studies.
     works: dict[str, list[Source]] = {}
@@ -295,5 +299,5 @@ def _within(facts: list[str], room: int) -> list[str]:
     return kept
 
 
-def _part(title: str, lines: list[str]) -> str:
+def part(title: str, lines: list[str]) -> str:
     return "\n".join(["", f"{title}:", *lines, ""]) if lines else ""

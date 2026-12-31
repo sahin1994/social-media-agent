@@ -71,6 +71,7 @@ class Claim(BaseModel):
     quotes: list[Quote] = []
     settled: Literal["", "source", "guess", "checked"] = ""
     note: str = ""  # what the person gave as proof
+    added: str = ""  # the words of the sentence that nobody said, if they can be named
 
     @property
     def key(self) -> tuple[str, str]:
@@ -126,13 +127,13 @@ def list_claims(
     claims: list[Claim] = []
     for i, (context, piece) in enumerate(keys):
         nearby = " ".join(pieces[max(0, i - 1) : i + 1])
-        kind = _sure_kind(piece, kinds.get(i + 1, "other"), speaks_of_self(nearby))
+        kind = sure_kind(piece, kinds.get(i + 1, "other"), speaks_of_self(nearby))
         claim = Claim(text=piece, before=context, kind=kind)
         claims.append(before.get(claim.key, claim))
     return claims
 
 
-def _sure_kind(piece: str, kind: Kind, of_self: bool) -> Kind:
+def sure_kind(piece: str, kind: Kind, of_self: bool) -> Kind:
     """What a sentence with a number, a name or a comparison says is never taken on trust."""
     checkable = bool(find_numbers(piece)) or (
         not piece.endswith("?") and bool(_NAME.search(piece) or _COMPARISON.search(piece))
@@ -166,9 +167,9 @@ def check(
             return really_disagree(claim.text, supports.quotes, other.quotes, model)
 
         found = _fact(claim.text, ask, disagree, sources, blocked, find_more)
-    return claim.model_copy(
-        update={"result": found.verdict, "reason": found.reason, "quotes": found.quotes}
-    )
+    added = found.difference if found.difference in claim.text else ""
+    more = {"result": found.verdict, "reason": found.reason, "quotes": found.quotes}
+    return claim.model_copy(update={**more, "added": added})
 
 
 def _said_exactly(text: str, words: Source) -> Quote | None:

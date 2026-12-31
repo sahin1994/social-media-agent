@@ -77,7 +77,9 @@ def check_own_words(sentence: str, words: Source, model: Model, context: str = "
     quotes = [said[n - 1] for n in dict.fromkeys(answer.sentences) if 1 <= n <= len(said)]
     new = _new_words(answer.new_words, sentence)
     # "Tools make people slower" does not mean "I am slower"
-    of_others = _of_self(sentence) and all(q.page == 1 and not _of_self(q.text) for q in quotes)
+    of_others = is_about_self(sentence) and all(
+        q.page == 1 and not is_about_self(q.text) for q in quotes
+    )
     if quotes and of_others:
         reason = "You said this in general, not about yourself"
         return Check(claim=sentence, verdict=Verdict.DOESNT_MATCH, reason=reason, quotes=quotes)
@@ -96,10 +98,12 @@ def check_own_words(sentence: str, words: Source, model: Model, context: str = "
         verdict=Verdict.DOESNT_MATCH,
         reason=f"You didn't say this{f': {new}' if new else ''}",
         quotes=quotes,
+        difference=new,
     )
 
 
-def _of_self(sentence: str) -> bool:
+def is_about_self(sentence: str) -> bool:
+    """It tells something about the person, and not only what they think of something else."""
     return speaks_of_self(_VIEW.sub("", sentence))
 
 
