@@ -45,6 +45,7 @@ export function Menu({ ways, several, words, below, paper, disabled, focus, onAs
       onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
     >
       {about && <p className="about">{about}</p>}
+      {disabled && <p className="about" role="status">The agent is still busy. You can ask in a moment.</p>}
       {field ? (
         <form onSubmit={(e) => { e.preventDefault(); onAsk(field, field === "view" ? { why: typed.trim() } : { ask: typed.trim() }); }}>
           <label className="field">

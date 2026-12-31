@@ -110,4 +110,7 @@ it("marks the words that are new and the ones that are gone", () => {
   // One or two words between changed ones would only make it hard to read
   expect(compare("Instead, it forgot to answer in the right format.", "Still, it couldn't match the structure I wanted.").now)
     .toEqual([{ text: "Still, it couldn't match the structure I wanted.", other: true }]);
+  // But a word that is still there is never crossed out when words were only taken out
+  expect(compare("Most of its agent steps worked just fine.", "Most of its steps worked fine.").old.filter((p) => p.other).map((p) => p.text))
+    .toEqual(["agent ", "just "]);
 });

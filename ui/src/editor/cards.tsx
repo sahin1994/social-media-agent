@@ -11,9 +11,9 @@ const FITS: Record<How, string> = {
   source: "Fits the source",
   said: "Fits what you said",
   view: "Reads as your view",
-  shorter: "Says nothing new",
-  plainer: "Says nothing new",
-  ask: "Says nothing new",
+  shorter: "Keeps the meaning",
+  plainer: "Keeps the meaning",
+  ask: "Adds no new claim",
 };
 
 export type Pick = [change: number, version: number];
