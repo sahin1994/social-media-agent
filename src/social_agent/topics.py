@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from math import log
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, create_model
 
 from social_agent.model import Model, ModelError
 from social_agent.numbers import missing_numbers
@@ -32,18 +32,18 @@ _CHOOSE = """\
 A person wants to write a LinkedIn post today. Below are new things they could write about. \
 Choose those on which this person could add something from their own work. Choose things that \
 many people in their field care about, not a special case from another field. Above each list \
-stands how many to choose from it.
+stands how many to choose from it. Do not choose more.
 
 For each, give:
+- kind: the list it is from.
 - number: the number of the item.
-- question: one short question to the person that brings out a story or an opinion of their own. \
-It is about their work, and not about the item. They have not read the item, so it must make \
-sense without it. No names from the item, no numbers.
+- question: one short question to the person. It asks for a story, a habit or an opinion from \
+their own work that belongs to the subject of this item. They have not read the item, so the \
+question must make sense without it. Ask about something different each time. No names from the \
+item, no numbers.
 
-Good questions: "When did a test look fine, and the result was still wrong?" "What do you check by \
-hand, although a tool could do it?"
-Bad question: "What makes this benchmark harder than others?" Only a reader of the item can \
-answer it.
+A question is bad if only a reader of the item can answer it, such as "What makes this benchmark \
+harder than others?"
 
 The person writes about: {topics}
 {before}
@@ -56,12 +56,13 @@ _KINDS = {"news": "news", "papers": "papers", "repo": "own projects", "folder": 
 
 
 class Pick(BaseModel):
+    kind: str = ""  # only so that the model thinks of the list first
     number: int
     question: str = ""
 
 
 class Picks(BaseModel):
-    example: ClassVar[str] = '{"picks": [{"number": 1, "question": "one short question?"}]}'
+    example: ClassVar[str]
 
     picks: list[Pick]
 
@@ -138,7 +139,7 @@ def choose(
             before=_before(old_posts),
             items="\n\n".join(_list(kind, most, matches) for kind, most in share.items()),
         )
-        picks = model.ask(prompt, Picks).picks
+        picks = model.ask(prompt, _form(share)).picks
     except ModelError:
         picks = []
     picked = {p.number: p.question for p in reversed(picks) if 0 < p.number <= len(matches)}
@@ -149,7 +150,9 @@ def choose(
         if share[matches[number - 1].item.kind] > 0:
             share[matches[number - 1].item.kind] -= 1
             kept.append(number)
-    return [_topic(matches[n - 1], picked.get(n, ""), old_posts) for n in sorted(kept)]
+    asked = Counter(picked.get(n, "") for n in kept)
+    questions = {n: q for n, q in picked.items() if asked[q] == 1}
+    return [_topic(matches[n - 1], questions.get(n, ""), old_posts) for n in sorted(kept)]
 
 
 def _share(there: Counter[str]) -> Counter[str]:
@@ -160,6 +163,16 @@ def _share(there: Counter[str]) -> Counter[str]:
             if share[kind] < there[kind] and share.total() < MAX_TOPICS:
                 share[kind] += 1
     return share
+
+
+def _form(share: Counter[str]) -> type[Picks]:
+    """With one place for each pick. Otherwise a small model goes on through the whole list."""
+    size = {"minItems": share.total(), "maxItems": share.total()}
+    form = create_model("Picks", __base__=Picks, picks=(list[Pick], Field(json_schema_extra=size)))
+    place = '{{"kind": "{}", "number": ..., "question": "...?"}}'
+    places = (place.format(_KINDS[kind]) for kind in share.elements())
+    form.example = f'{{"picks": [{", ".join(places)}]}}'
+    return form
 
 
 def _topic(match: Match, question: str, old_posts: Sequence[str]) -> Topic:

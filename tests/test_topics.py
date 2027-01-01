@@ -130,6 +130,26 @@ def test_wrong_and_repeated_numbers_are_dropped():
     assert [(t.title, t.question) for t in chosen] == [("Agents B", "How?")]
 
 
+def test_a_question_that_comes_twice_says_nothing_about_the_topic():
+    found = matches(item("Agents A", days=0), item("Agents B", days=2))
+    chosen = choose(found, Profile(), Chooser((1, "Why?"), (2, "Why?")))
+    assert [(t.title, t.question) for t in chosen] == [("Agents A", ""), ("Agents B", "")]
+
+
+def test_the_form_has_one_place_for_each_pick():
+    forms = []
+
+    class Keeper(Chooser):
+        def ask(self, prompt, answer):
+            forms.append(answer)
+            return super().ask(prompt, answer)
+
+    choose(matches(item("Agents A"), item("Agents", kind="news")), Profile(), Keeper((1, "Why?")))
+    assert forms[0].example.count('"number"') == 2
+    assert '"kind": "news"' in forms[0].example
+    assert forms[0].model_json_schema()["properties"]["picks"]["maxItems"] == 2
+
+
 @pytest.mark.parametrize(("kinds", "most"), [(1, 5), (2, 4), (3, 3)])
 def test_at_most_five_and_not_all_of_one_kind(kinds, most):
     others = [item("Agents in the news", kind="news"), item("What changed in agents", kind="repo")]
