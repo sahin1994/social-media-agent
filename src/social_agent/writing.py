@@ -10,12 +10,14 @@ from pydantic import BaseModel
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.passages import NO_TAGS
 from social_agent.profile import Profile
-from social_agent.repeats import ALIKE, likeness
+from social_agent.repeats import ALIKE, likeness, words_in
 from social_agent.research import Note
 from social_agent.sources import Source
 
 MAX_CHARS = 1300
 BEGIN_OF_SAMPLE = 500  # characters of an old post
+MAX_OPENING = 150
+SAME_LINE = 0.75  # of the words
 MAX_COPIED = 10  # words in a row that may be the same as in a source
 _STUDY = r"(?:study|studies|paper|research|report|survey|trial|review)"
 MAX_FACTS = 20_000  # characters, for all sources together
@@ -230,6 +232,14 @@ def _clean(draft: Draft) -> Draft:
     # An opening is put before the text, so the text must not begin with one
     for opening in openings:
         body = body.removeprefix(opening).lstrip() or body
+    # Or with the same in other words. Then the first line of the text is the better opening
+    first = _SENTENCES.split(body, maxsplit=1)[0]
+    rest = body.removeprefix(first).lstrip()
+    for i, words in enumerate(map(words_in, openings)):
+        same = len(words & words_in(first)) >= SAME_LINE * len(words) > 0
+        if same and rest and len(first) <= MAX_OPENING:
+            openings[i], body = first, rest
+            break
     return Draft(openings=openings, body=body)
 
 

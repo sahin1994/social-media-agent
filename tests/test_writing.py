@@ -10,6 +10,7 @@ from social_agent.writing import (
     PLAIN_QUESTIONS,
     Draft,
     Questions,
+    _clean,
     write_draft,
     write_questions,
 )
@@ -206,3 +207,32 @@ def test_copied_sentences_and_a_site_taken_for_an_author_are_written_again(body,
         assert problems[0] in model.prompts[1]
     else:
         assert problems == []
+
+
+def test_an_opening_that_the_text_says_again_is_said_once():
+    draft = Draft(
+        openings=[
+            "I ran an agent on ten old tickets.",
+            "Scores hide a lot.",
+            "Ten tickets, one day.",
+        ],
+        body="I ran an agent on ten old tickets of ours. It closed four.\n\nThe others were hard.",
+    )
+    cleaned = _clean(draft)
+    assert cleaned.openings[0] == "I ran an agent on ten old tickets of ours."
+    assert cleaned.body == "It closed four.\n\nThe others were hard."
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Scores hide a lot. And so on.",  # the same words are not all there
+        "I ran an agent on ten old tickets of ours.",  # nothing would be left
+        "I ran an agent on ten old tickets of ours, "
+        + "and it took a long while, " * 6
+        + "too. Yes.",
+    ],
+)
+def test_a_text_that_begins_in_another_way_stays(body):
+    openings = ["I ran an agent on ten old tickets.", "B", "C"]
+    assert _clean(Draft(openings=openings, body=body)) == Draft(openings=openings, body=body)
