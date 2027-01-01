@@ -1,6 +1,6 @@
 import pytest
 
-from social_agent.repeats import ALIKE, likeness
+from social_agent.repeats import ALIKE, find_repeats, likeness
 
 POSTS = [
     "I ran the same agent on ten old tickets. It closed four of them. A benchmark would call that "
@@ -36,3 +36,10 @@ def test_stays_quiet_about_another_point(idea):
 
 def test_without_old_posts_there_is_nothing_to_compare():
     assert likeness("Agents repeat fixes", []) == []
+
+
+def test_names_the_old_posts_the_closest_first():
+    found = find_repeats("Vague tool descriptions make agents guess", POSTS)
+    assert found[0] == POSTS[1]
+    assert len(found) <= 3
+    assert find_repeats("A new model for robots", POSTS) == []

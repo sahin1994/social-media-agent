@@ -54,7 +54,7 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
     # The summary page of a paper holds only its summary, so the paper itself is read
     paper = _ARXIV.match(url)
     read_from = f"https://arxiv.org/pdf/{paper[1]}" if paper else url
-    content, kind, charset = _download(read_from, client)
+    content, kind, charset = download(read_from, client)
     if content.startswith(b"%PDF"):
         own_title, pages = _read_pdf(content)
         if paper and not title:
@@ -87,14 +87,14 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
 
 def _paper_title(url: str, client: httpx.Client) -> str:
     try:
-        page = _download(url, client)[0].decode(errors="replace")
+        page = download(url, client)[0].decode(errors="replace")
     except SourceBlocked:  # the paper itself was read, so a missing title is no reason to stop
         return ""
     found = re.search(r"<title>\[[^\]]*\]\s*(.*?)</title>", page, re.DOTALL)
     return " ".join(unescape(found[1]).split()) if found else ""
 
 
-def _download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
+def download(url: str, client: httpx.Client) -> tuple[bytes, str, str]:
     """The content, its type and the text encoding the site names, if any."""
     deadline = time.monotonic() + MAX_SECONDS
     content = bytearray()

@@ -29,3 +29,9 @@ def likeness(idea: str, posts: Sequence[str]) -> list[float]:
         sum(weight[w] for w in wanted & k) / whole if len(wanted & k) >= MIN_SHARED else 0.0
         for k in known
     ]
+
+
+def find_repeats(idea: str, posts: Sequence[str], most: int = 3) -> list[str]:
+    """The old posts about the same thing, the closest first."""
+    found = sorted(zip(likeness(idea, posts), posts, strict=True), key=lambda x: -x[0])
+    return [post for like, post in found[:most] if like >= ALIKE]
