@@ -138,14 +138,16 @@ def write_draft(
         ),
     }
     old = [p.text for p in profile.posts]
-    draft = _clean(model.ask(_WRITE.format(**parts, again=""), Draft))
+    draft = _clean(model.ask(_WRITE.format(**parts, again=""), Draft), old)
     if problems := _problems(draft, said, notes, sources, old):
         again = part(
             "You wrote the draft below. Write it again and change this",
-            [f"- {p}" for p in problems] + ["", *draft.openings, "", draft.body],
+            [f"- {p}" for p in problems] + ["", draft.model_dump_json()],
         )
-        draft = _clean(model.ask(_WRITE.format(**parts, again=again), Draft))
-        problems = _problems(draft, said, notes, sources, old)
+        new = _clean(model.ask(_WRITE.format(**parts, again=again), Draft), old, draft.openings)
+        new_problems = _problems(new, said, notes, sources, old)
+        if new.body and len(new_problems) <= len(problems):
+            draft, problems = new, new_problems
     if not draft.body:
         raise ModelError("The model wrote no text")
     draft.openings = list(dict.fromkeys(draft.openings))[:3] or [idea]
@@ -226,11 +228,17 @@ def copied(text: str, theirs: Sequence[str], row: int = MAX_COPIED) -> list[str]
     return [s for s in _SENTENCES.split(own) if rows(s) & known]
 
 
-def _clean(draft: Draft) -> Draft:
+def _clean(draft: Draft, old: Sequence[str] = (), before: Sequence[str] = ()) -> Draft:
+    """`old` are posts of the person, and `before` the openings of the draft before this one."""
+    used = {line.strip() for post in old for line in post.splitlines()}
     openings = [o for o in (" ".join(plain(o).split()) for o in draft.openings) if o]
+    openings = [o for o in openings if o not in used and not copied(o, old)]
+    if before:
+        openings = list(dict.fromkeys([*openings, *before]))[:3]
     body = plain(draft.body)
-    # An opening is put before the text, so the text must not begin with one
-    for opening in openings:
+    # An opening is put before the text, so the text must not begin with one, or with all of them
+    known = [*openings, *before]
+    for opening in known * len(known):
         body = body.removeprefix(opening).lstrip() or body
     # Or with the same in other words. Then the first line of the text is the better opening
     first = _SENTENCES.split(body, maxsplit=1)[0]

@@ -236,3 +236,31 @@ def test_an_opening_that_the_text_says_again_is_said_once():
 def test_a_text_that_begins_in_another_way_stays(body):
     openings = ["I ran an agent on ten old tickets.", "B", "C"]
     assert _clean(Draft(openings=openings, body=body)) == Draft(openings=openings, body=body)
+
+
+def test_a_second_draft_that_puts_the_openings_into_the_text():
+    bad = GOOD.model_copy(update={"body": "Look here #AI"})
+    pasted = "\n\n".join([*OPENINGS, "New first line."])
+    again = Draft(openings=["New first line."], body=f"{pasted}\n\nThe text.")
+    (draft, problems), model = write(bad, again)
+    assert draft.body == "The text."
+    assert draft.openings == ["New first line.", *OPENINGS[:2]]  # filled up from the first draft
+    assert problems == []
+    assert '"openings"' in model.prompts[1]  # it sees what is an opening and what is text
+
+
+def test_the_first_line_of_an_old_post_is_no_opening():
+    profile = Profile(posts=[OldPost(text="My old line.\n\nAnd the rest.")])
+    (draft, _), _ = write(
+        Draft(openings=["My old line.", "Second line."], body="Text."),
+        Draft(openings=["My old line.", "Third line."], body="Text."),
+        profile=profile,
+    )
+    assert draft.openings == ["Third line.", "Second line."]
+
+
+def test_a_second_draft_that_is_worse_is_not_used():
+    bad = GOOD.model_copy(update={"body": "Look here #AI"})
+    worse = GOOD.model_copy(update={"body": "See https://a.com #AI"})
+    (draft, problems), _ = write(bad, worse)
+    assert (draft.body, problems) == ("Look here #AI", ["It has hashtags"])
