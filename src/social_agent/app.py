@@ -21,7 +21,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from social_agent import searxng
 from social_agent.build import Kit
 from social_agent.graph import Agent
-from social_agent.profile import ProfileError, load_profile, save_profile
+from social_agent.profile import Profile, ProfileError, WrongProfile, change_profile, load_profile
 from social_agent.record import about
 from social_agent.review import ReplyError
 from social_agent.store import Busy, NoRun, SavedStep
@@ -40,7 +40,7 @@ _HEADERS = {
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
 }
-_STATUS = {ReplyError: 422, Busy: 409, NoRun: 404, ProfileError: 500}
+_STATUS = {ReplyError: 422, WrongProfile: 422, Busy: 409, NoRun: 404, ProfileError: 500}
 
 
 class NewPost(BaseModel):
@@ -51,10 +51,6 @@ class NewPost(BaseModel):
 
 class Answers(BaseModel):
     answers: list[str]
-
-
-class Names(BaseModel):
-    names: list[str]
 
 
 class Switch(BaseModel):
@@ -167,19 +163,17 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         service.turn(switch.on)
         return {"busy": service.busy, "problem": service.problem}
 
-    @app.get("/api/names")
-    def names() -> Names:
-        return Names(names=load_profile(profile_file).never_mention)
+    @app.get("/api/profile")
+    def profile() -> Profile:
+        return load_profile(profile_file)
 
-    @app.put("/api/names")
-    def keep_names(given: Names) -> Names:
-        profile = load_profile(profile_file)
-        kept = list(dict.fromkeys(n.strip() for n in given.names if n.strip()))
-        profile = profile.model_copy(update={"never_mention": kept})
-        save_profile(profile_file, profile)
-        kit.search.private_names = kept
-        worker.use(profile)
-        return Names(names=kept)
+    @app.put("/api/profile")
+    def change(changes: dict[str, Any]) -> Profile:
+        """Only the parts that are named are changed."""
+        new = change_profile(profile_file, changes)
+        kit.search.private_names = new.never_mention
+        worker.use(new)
+        return new
 
     # Posts
 

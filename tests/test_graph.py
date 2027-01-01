@@ -9,7 +9,7 @@ from social_agent.claims import Kinds, Labeled
 from social_agent.graph import Agent, Stopped, _links
 from social_agent.model import ModelUnavailable
 from social_agent.own_words import Compared
-from social_agent.profile import Profile
+from social_agent.profile import OldPost, Profile
 from social_agent.research import Action, Picked, SectionNotes
 from social_agent.review import ReplyError
 from social_agent.search import Result, Search, SearchBlocked
@@ -484,3 +484,12 @@ def test_the_same_study_on_one_site_is_listed_once():
         {"title": "Small models", "url": "https://example.com/1"},
     ]
     assert [p["url"] for p in _links(pages)] == [pages[0]["url"], pages[2]["url"]]
+
+
+def test_an_experience_from_an_old_post_is_not_what_the_person_said_now(build):
+    old = OldPost(text="I saw it last week.", voice=True)
+    agent = build(Brain([READ]), Engine([STUDY]), Profile(posts=[old]))
+    run, _ = agent.start("Agents repeat fixes", [STUDY])
+    waiting = agent.go_on(run, {"answers": ["It costs us time.", ""]})
+    assert waiting.data["claims"][1]["text"] == "I saw it last week."
+    assert waiting.data["claims"][1]["result"] == "Doesn't match"

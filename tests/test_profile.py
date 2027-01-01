@@ -1,8 +1,18 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from social_agent.profile import Profile, ProfileError, find_names, load_profile
+from social_agent.profile import (
+    OldPost,
+    Place,
+    Profile,
+    ProfileError,
+    WrongProfile,
+    change_profile,
+    find_names,
+    load_profile,
+)
 
 
 @pytest.mark.parametrize(
@@ -63,3 +73,96 @@ def test_a_broken_profile_stops_the_program(tmp_path, content):
     file.write_text(content)
     with pytest.raises(ProfileError, match=r"profile\.json"):
         load_profile(file)
+
+
+def test_only_the_ticked_posts_set_the_voice():
+    profile = Profile(posts=[OldPost(text="One", voice=True), OldPost(text="Two")])
+    assert profile.samples == ["One"]
+
+
+def test_old_posts_are_saved_in_normal_letters():
+    # On LinkedIn bold text is made of special signs, which a model reads badly
+    bold = "𝗧𝗵𝗲 𝗦𝗵𝗼𝗿𝘁𝗰𝘂𝘁\u200b\r\n\r\n\r\n\r\n→ One… step  "
+    assert OldPost(text=bold).text == "The Shortcut\n\n→ One… step"
+
+
+def test_empty_and_double_entries_are_dropped():
+    profile = Profile(
+        topics=[" AI agents ", "", "ai agents"],
+        rules=["No emojis", "No emojis"],
+        posts=[OldPost(text="One"), OldPost(text=" "), OldPost(text="One", voice=True)],
+        places=[Place(kind="papers", where="cs.AI"), Place(kind="papers", where="cs.AI")],
+    )
+    assert (profile.topics, profile.rules) == (["AI agents"], ["No emojis"])
+    assert profile.posts == [OldPost(text="One", voice=True)]
+    assert len(profile.places) == 1
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"posts": [{"text": str(i), "voice": True} for i in range(4)]}, "at most 3"),
+        ({"topics": ["x" * 101]}, "100 characters"),
+        ({"rules": [str(i) for i in range(21)]}, "20"),
+        ({"posts": [{"text": "x" * 10_001}]}, "10,000 characters"),
+        ({"posts": [{"text": "x", "day": "May"}]}, "2026-05-31"),
+        ({"topcis": []}, "topcis"),
+        ({"places": [{"kind": "folder", "where": "/there/is/none"}]}, "There is no such folder"),
+    ],
+)
+def test_a_change_that_cannot_be_used_changes_nothing(tmp_path, changes, problem):
+    file = tmp_path / "profile.json"
+    change_profile(file, {"topics": ["AI agents"]})
+    with pytest.raises(WrongProfile, match=problem):
+        change_profile(file, changes)
+    assert load_profile(file) == Profile(topics=["AI agents"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "where", "kept"),
+    [
+        ("news", "simonwillison.net/atom", "https://simonwillison.net/atom"),
+        ("papers", "https://arxiv.org/list/cs.AI/recent", "cs.AI"),
+        ("papers", "daily", "daily"),
+        ("papers", "cs.ai", "cs.AI"),
+        ("papers", "math", "math"),
+        ("repo", "https://github.com/me/my-repo.git", "me/my-repo"),
+        ("repo", "github.com/me/my.repo/tree/main", "me/my.repo"),
+        ("repo", "me/my-repo", "me/my-repo"),
+    ],
+)
+def test_places_are_kept_in_one_form(kind, where, kept):
+    assert Place(kind=kind, where=where).where == kept
+
+
+@pytest.mark.parametrize(
+    ("kind", "where"),
+    [("news", "http://127.0.0.1:8000:1"), ("news", "file:///etc/passwd"), ("news", "two words"),
+     ("papers", "agents and tools"), ("papers", "../x"), ("repo", "me"), ("repo", "me/../x"),
+     ("repo", "https://gitlab.com/me/x"), ("folder", "notes"), ("folder", "")],
+)  # fmt: skip
+def test_a_place_that_cannot_be_read_is_refused_at_once(kind, where):
+    with pytest.raises(ValueError, match=r"\w"):
+        Place(kind=kind, where=where)
+
+
+def test_a_folder_must_exist_when_it_is_added_but_may_go_away_later(tmp_path):
+    file, folder = tmp_path / "profile.json", tmp_path / "notes"
+    folder.mkdir()
+    change_profile(file, {"places": [{"kind": "folder", "where": str(folder)}]})
+    folder.rmdir()
+    [place] = load_profile(file).places  # private names must still be read
+    assert place.where == str(folder)
+
+
+def test_a_change_keeps_what_another_window_just_saved(tmp_path):
+    file = tmp_path / "profile.json"
+    names = [f"Name {i}" for i in range(12)]
+
+    def save(i):
+        change_profile(file, {"topics": [f"Topic {i}"]} if i % 2 else {"never_mention": names})
+
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(save, range(12)))
+    profile = load_profile(file)
+    assert (profile.never_mention, len(profile.topics)) == (names, 1)

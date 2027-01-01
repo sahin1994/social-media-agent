@@ -777,7 +777,11 @@ class Agent:
         versions = self.store.versions(state["run_id"])
         parent, child = _next_to(post, versions)
         said = [*state.get("answers", []), *post.typed]
-        still = text_problems(post.text, said, *self._noted(state))
+        problems = state.get("problems", [])
+        if problems:  # some may be solved by now
+            old = [p.text for p in self.profile.posts]
+            still = text_problems(post.text, said, *self._noted(state), old)
+            problems = [p for p in problems if p in still]
         return {
             **post.model_dump(mode="json", exclude={"written"}),
             "versions": [v.model_dump() for v in versions],
@@ -785,7 +789,7 @@ class Agent:
             "can_redo": child > 0,
             "final": final_text(post, cited),
             "comment": sources_text(cited) if post.cite == "comment" and cited else "",
-            "problems": [p for p in state.get("problems", []) if p in still],
+            "problems": problems,
             "ways": [ways(c) for c in post.claims],
             "open": [i for i, c in enumerate(post.claims, 1) if c.open],
             "names": names_left(post, private, cited),

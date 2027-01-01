@@ -4,10 +4,30 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable
+from datetime import date
 from pathlib import Path
+from threading import Lock
+from typing import Any, Literal, Self
 from urllib.parse import unquote
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
+
+from social_agent.web import SourceBlocked, check_address
+
+MAX_VOICE = 3  # posts the model reads before it writes
+MAX_POSTS = 300
+MAX_POST = 10_000  # characters
+MAX_LINES = 20  # topics, rules or places
+MAX_LINE = {"topics": 100, "rules": 300}  # characters
+_ARCHIVES = frozenset(
+    "astro-ph cond-mat cs econ eess gr-qc hep-ex hep-lat hep-ph hep-th math math-ph nlin nucl-ex "
+    "nucl-th physics q-bio q-fin quant-ph stat".split()
+)
+_SUBJECT = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:arxiv\.org/list/)?([a-z-]+)(?:\.([a-z-]+))?", re.I
+)
+_REPO = re.compile(r"(?:(?:https?://)?(?:www\.)?github\.com/)?([\w-]+)/([\w.-]+)(?:/.*)?")
+_BOLD = re.compile("[\U0001d400-\U0001d7ff]")  # letters made of special signs
 
 _UNSEEN = re.compile("[\u00ad\u200b-\u200d\u2060\ufeff]")  # signs with no width
 _APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u0060\u00b4", "'"))
@@ -30,12 +50,136 @@ class PrivateName(Exception):
         self.names = names
 
 
+class WrongProfile(Exception):
+    """This cannot be saved. The text says why."""
+
+
+class OldPost(BaseModel):
+    """A post the person wrote before."""
+
+    text: str
+    day: str = ""  # as 2026-05-31
+    voice: bool = False  # drafts should sound like it
+
+    @field_validator("text")
+    @classmethod
+    def _clean(cls, text: str) -> str:
+        text = _BOLD.sub(lambda m: unicodedata.normalize("NFKC", m[0]), _UNSEEN.sub("", text))
+        text = "\n".join(line.strip() for line in text.splitlines())
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        if len(text) > MAX_POST:
+            raise ValueError(f"A post can have at most {MAX_POST:,} characters")
+        return text
+
+    @field_validator("day")
+    @classmethod
+    def _day(cls, day: str) -> str:
+        try:
+            return date.fromisoformat(day).isoformat() if day else ""
+        except ValueError as e:
+            raise ValueError("Write the day like this: 2026-05-31") from e
+
+
+class Place(BaseModel):
+    """Where to look for topics. Only its form is checked here, nothing is opened."""
+
+    kind: Literal["news", "papers", "repo", "folder"]
+    where: str
+
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        where = self.where.strip()
+        match self.kind:
+            case "news":
+                self.where = _feed_address(where)
+            case "papers":
+                self.where = _subject(where)
+            case "repo":
+                found = _REPO.fullmatch(where.rstrip("/"))
+                name = found[2].removesuffix(".git") if found else ""
+                if not found or not name.strip("."):
+                    raise ValueError("Write a repo like this: owner/name")
+                self.where = f"{found[1]}/{name}"
+            case "folder":
+                folder = Path(where).expanduser()
+                if not where or not folder.is_absolute():
+                    raise ValueError("Write the whole path of the folder")
+                self.where = str(folder)
+        return self
+
+
+def _feed_address(where: str) -> str:
+    address = where if "://" in where else f"https://{where}"
+    try:
+        if " " in where:
+            raise SourceBlocked("This is not a web address")
+        return str(check_address(address))
+    except SourceBlocked as e:
+        raise ValueError(f"{where}: {e.reason}") from e
+
+
+def _subject(where: str) -> str:
+    """cs.AI, also from the address of its list. "daily" is the list of Hugging Face."""
+    if where.lower() == "daily":
+        return "daily"
+    found = _SUBJECT.match(where)
+    archive, part = (found[1].lower(), found[2] or "") if found else ("", "")
+    rest = where[found.end() :] if found else where
+    if archive not in _ARCHIVES or (rest and not rest.startswith("/")):
+        raise ValueError('Write an arXiv subject like this: cs.AI. Or "daily" for the daily list')
+    return f"{archive}.{part.upper() if len(part) == 2 else part.lower()}" if part else archive
+
+
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")  # a misspelled "never_mention" must not pass
 
+    topics: list[str] = []
     rules: list[str] = []
-    samples: list[str] = []
+    posts: list[OldPost] = []
+    places: list[Place] = []
     never_mention: list[str] = []
+
+    @field_validator("topics", "rules", "never_mention")
+    @classmethod
+    def _each_once(cls, lines: list[str]) -> list[str]:
+        once: dict[str, str] = {}
+        for line in filter(None, (" ".join(x.split()) for x in lines)):
+            once.setdefault(line.casefold(), line)
+        return list(once.values())
+
+    @field_validator("posts")
+    @classmethod
+    def _each_post_once(cls, posts: list[OldPost]) -> list[OldPost]:
+        once: dict[str, OldPost] = {}
+        for post in posts:
+            if post.text:
+                same = once.setdefault(post.text, post)
+                same.voice, same.day = same.voice or post.voice, same.day or post.day
+        return list(once.values())
+
+    @field_validator("places")
+    @classmethod
+    def _each_place_once(cls, places: list[Place]) -> list[Place]:
+        return list({(p.kind, p.where.lower()): p for p in reversed(places)}.values())[::-1]
+
+    @model_validator(mode="after")
+    def _not_too_much(self) -> Self:
+        for name, longest in MAX_LINE.items():
+            if any(len(line) > longest for line in getattr(self, name)):
+                raise ValueError(f"Use at most {longest} characters in one line")
+        for name in ("topics", "rules", "places"):
+            if len(getattr(self, name)) > MAX_LINES:
+                raise ValueError(f"At most {MAX_LINES} {name} can be saved")
+        if len(self.posts) > MAX_POSTS:
+            raise ValueError(f"At most {MAX_POSTS} old posts can be saved")
+        if len(self.samples) > MAX_VOICE:
+            raise ValueError(f"Choose at most {MAX_VOICE} posts to sound like")
+        return self
+
+    @property
+    def samples(self) -> list[str]:
+        """The posts that show how the person sounds."""
+        return [p.text for p in self.posts if p.voice]
 
 
 def load_profile(path: Path) -> Profile:
@@ -45,6 +189,32 @@ def load_profile(path: Path) -> Profile:
         return Profile.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ValidationError) as e:
         raise ProfileError(f"{path} could not be read: {e}") from e
+
+
+_changing = Lock()
+
+
+def change_profile(path: Path, changes: dict[str, Any]) -> Profile:
+    """Change only what is named. What another window saved meanwhile stays."""
+    with _changing:
+        old = load_profile(path)
+        try:
+            new = Profile.model_validate({**old.model_dump(), **changes})
+        except ValidationError as e:
+            raise WrongProfile(_first_problem(e)) from e
+        for place in new.places:  # a folder that went away later is only a note in the search
+            is_new = place not in old.places
+            if is_new and place.kind == "folder" and not Path(place.where).is_dir():
+                raise WrongProfile(f"There is no such folder: {place.where}")
+        save_profile(path, new)
+        return new
+
+
+def _first_problem(error: ValidationError) -> str:
+    first = error.errors()[0]
+    if first["type"] == "value_error":
+        return str(first["ctx"]["error"])
+    return f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
 
 
 def save_profile(path: Path, profile: Profile) -> None:

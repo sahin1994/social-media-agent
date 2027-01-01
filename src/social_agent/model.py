@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 WINDOW = 16_384  # tokens a model can see at once, with its answer
 MAX_ANSWER = 1_500  # stops a model that keeps writing without end
+CIRCLE = 200  # characters. When the same ones come again, the answer is ended
 MAX_PROMPT = 40_000  # characters. Text full of numbers takes one token for about 2.7 of them
 
 
@@ -19,6 +20,10 @@ class ModelError(Exception):
 
 class ModelUnavailable(ModelError):
     """The model cannot be used at all, so asking something else will not help."""
+
+
+class _Circle(Exception):
+    """A small model can write the same lines again and again until its answer is full."""
 
 
 class ModelCall(BaseModel):
@@ -79,10 +84,14 @@ class OllamaModel:
             call = ModelCall(model=self.name, prompt=prompt)
             started = time.monotonic()
             try:
-                self._send(call, schema, temperature)
+                self._send(
+                    call, schema, {**getattr(answer, "options", {}), "temperature": temperature}
+                )
                 return _read(call.answer, answer)
             except ValidationError:
                 call.error = "The answer did not have the expected form"
+            except _Circle:
+                call.error = "The answer repeated itself"
             except ModelError as e:
                 call.error = str(e)
                 raise
@@ -92,7 +101,7 @@ class OllamaModel:
                     self.on_call(call)
         raise ModelError(f"{self.name} did not answer in the expected form")
 
-    def _send(self, call: ModelCall, schema: dict, temperature: float) -> None:
+    def _send(self, call: ModelCall, schema: dict, options: dict) -> None:
         """Fills in the answer."""
         body = {
             "model": self.name,
@@ -100,7 +109,7 @@ class OllamaModel:
             "format": schema,
             "stream": True,
             "think": False,
-            "options": {"temperature": temperature, "num_ctx": WINDOW, "num_predict": MAX_ANSWER},
+            "options": {"num_ctx": WINDOW, "num_predict": MAX_ANSWER, **options},
         }
         try:
             with self._client.stream("POST", self._url, json=body) as reply:
@@ -128,6 +137,8 @@ class OllamaModel:
             except (ValueError, KeyError, TypeError, AttributeError) as e:
                 raise ModelError("Ollama gave an answer that could not be read") from e
             self._show(call)
+            if call.answer.find(call.answer[-CIRCLE:]) < len(call.answer) - CIRCLE:
+                raise _Circle
         if not data.get("done"):
             raise ModelError("The answer stopped in the middle")
 

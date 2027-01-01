@@ -160,9 +160,9 @@ def test_delete(web):
 
 def test_private_names_are_kept_and_used_at_once(web, kit):
     (kit.folder / "profile.json").write_text('{"rules": ["Short"], "never_mention": ["Old"]}')
-    assert web.get("/api/names").json() == {"names": ["Old"]}
-    done = web.put("/api/names", json={"names": [" Example ", "", "Example"]})
-    assert done.json() == {"names": ["Example"]}
+    assert web.get("/api/profile").json()["never_mention"] == ["Old"]
+    done = web.put("/api/profile", json={"never_mention": [" Example ", "", "Example"]})
+    assert done.json()["never_mention"] == ["Example"]
     saved = json.loads((kit.folder / "profile.json").read_text())
     assert (saved["rules"], saved["never_mention"]) == (["Short"], ["Example"])
     assert (kit.folder / "profile.json").stat().st_mode & 0o777 == 0o600
@@ -172,9 +172,20 @@ def test_private_names_are_kept_and_used_at_once(web, kit):
 
 def test_a_broken_profile_is_reported_and_never_overwritten(web, kit):
     (kit.folder / "profile.json").write_text('{"never_mentoin": ["Acme"]}')
-    assert web.put("/api/names", json={"names": ["B"]}).status_code == 500
+    assert web.put("/api/profile", json={"never_mention": ["B"]}).status_code == 500
     assert "Acme" in (kit.folder / "profile.json").read_text()
     assert "profile.json" in web.post("/api/posts", json={"idea": "A"}).json()["problem"]
+
+
+def test_old_posts_and_topics_are_saved_one_part_at_a_time(web):
+    old = {"text": "I broke it twice.", "day": "2026-05-31", "voice": True}
+    web.put("/api/profile", json={"posts": [old]})
+    web.put("/api/profile", json={"topics": ["AI agents"]})
+    profile = web.get("/api/profile").json()
+    assert (profile["posts"], profile["topics"]) == ([old], ["AI agents"])
+    refused = web.put("/api/profile", json={"posts": [{**old, "text": str(i)} for i in range(4)]})
+    assert (refused.status_code, "at most 3" in refused.json()["problem"]) == (422, True)
+    assert web.get("/api/profile").json() == profile
 
 
 def test_status_says_what_is_missing(web, kit, monkeypatch):
@@ -266,7 +277,7 @@ def test_without_the_built_screens_the_page_says_what_to_do(kit, tmp_path):
 
 
 def test_a_new_private_name_counts_for_the_searches_of_a_running_post(web, kit):
-    web.put("/api/names", json={"names": ["Acme"]})
+    web.put("/api/profile", json={"never_mention": ["Acme"]})
     assert kit.search.private_names == ["Acme"]
 
 

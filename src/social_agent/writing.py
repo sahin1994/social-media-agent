@@ -10,10 +10,12 @@ from pydantic import BaseModel
 from social_agent.model import Model, ModelError, ModelUnavailable
 from social_agent.passages import NO_TAGS
 from social_agent.profile import Profile
+from social_agent.repeats import ALIKE, likeness
 from social_agent.research import Note
 from social_agent.sources import Source
 
 MAX_CHARS = 1300
+BEGIN_OF_SAMPLE = 500  # characters of an old post
 MAX_COPIED = 10  # words in a row that may be the same as in a source
 _STUDY = r"(?:study|studies|paper|research|report|survey|trial|review)"
 MAX_FACTS = 20_000  # characters, for all sources together
@@ -69,7 +71,15 @@ The person said nothing about their own experience. Do not use "I", "we", "my" o
 not state an opinion as theirs."""
 
 
+_VOICE = """\
+This is how the person writes. These are pieces of old posts about other things. Write with the \
+same kind of sentences, the same tone, and a similar way to begin and to end. Take nothing else \
+from them: no fact, no experience, no opinion and no sentence. The length above still counts, and \
+when everything is said, the post ends"""
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
+
+_EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\ufe0f]")
+_EXTRAS = re.compile(r"https?://\S+|www\.\S+|(?<!\w)#[A-Za-z]\w*")  # in an old post
 
 PLAIN_QUESTIONS = ["What did you see or do yourself about this?", "What do you think about it?"]
 
@@ -82,6 +92,8 @@ class Questions(BaseModel):
 
 class Draft(BaseModel):
     example: ClassVar[str] = '{"openings": ["...", "...", "..."], "body": "...\\n\\n..."}'
+    # Without this the model sometimes writes the same lines again and again
+    options: ClassVar[dict[str, float]] = {"repeat_penalty": 1.1, "repeat_last_n": 512}
 
     openings: list[str]
     body: str
@@ -119,26 +131,48 @@ def write_draft(
         "self_rule": _SELF_SAID if said else _SELF_SILENT,
         "rules": part("The person's own writing rules", [f"- {r}" for r in profile.rules]),
         "samples": part(
-            "Posts the person wrote before. Copy how they sound, not what they say",
-            [f"<post>\n{s[:2000].translate(NO_TAGS)}\n</post>" for s in profile.samples[:3]],
+            _VOICE,
+            [f"<post>\n{_sound_of(s)}\n</post>" for s in _for_voice(idea, profile)],
         ),
     }
+    old = [p.text for p in profile.posts]
     draft = _clean(model.ask(_WRITE.format(**parts, again=""), Draft))
-    if problems := _problems(draft, said, notes, sources):
+    if problems := _problems(draft, said, notes, sources, old):
         again = part(
             "You wrote the draft below. Write it again and change this",
             [f"- {p}" for p in problems] + ["", *draft.openings, "", draft.body],
         )
         draft = _clean(model.ask(_WRITE.format(**parts, again=again), Draft))
-        problems = _problems(draft, said, notes, sources)
+        problems = _problems(draft, said, notes, sources, old)
     if not draft.body:
         raise ModelError("The model wrote no text")
     draft.openings = list(dict.fromkeys(draft.openings))[:3] or [idea]
     return draft, problems
 
 
+def _for_voice(idea: str, profile: Profile) -> list[str]:
+    """A post about the same thing would be copied, so it is left out."""
+    like = likeness(idea, [p.text for p in profile.posts])
+    return [p.text for p, n in zip(profile.posts, like, strict=True) if p.voice and n < ALIKE]
+
+
+def _sound_of(post: str) -> str:
+    """Its beginning and its end, without what no draft may have. A whole post makes the model
+    write more, and take more from it."""
+    text = _EMOJI.sub("", _EXTRAS.sub("", post)).translate(NO_TAGS)
+    lines = [line for line in map(str.strip, text.splitlines()) if line]
+    begin = _within(lines, BEGIN_OF_SAMPLE) or [lines[0][:BEGIN_OF_SAMPLE]] if lines else []
+    end = [line[-BEGIN_OF_SAMPLE:] for line in lines[len(begin) :][-1:]]
+    gap = ["[...]"] if len(begin) + len(end) < len(lines) else []
+    return "\n".join([*begin, *gap, *end])
+
+
 def _problems(
-    draft: Draft, said: Sequence[str], notes: Sequence[Note], sources: Sequence[Source]
+    draft: Draft,
+    said: Sequence[str],
+    notes: Sequence[Note],
+    sources: Sequence[Source],
+    old: Sequence[str],
 ) -> list[str]:
     length = max(map(len, draft.openings), default=0) + 2 + len(draft.body)
     checks = [
@@ -146,23 +180,31 @@ def _problems(
         (length > MAX_CHARS, f"It has {length} characters, and {MAX_CHARS} is the most"),
     ]
     text = "\n".join([*draft.openings, draft.body])
-    found = text_problems(text, said, notes, sources)
+    found = text_problems(text, said, notes, sources, old)
     return [*(problem for is_one, problem in checks if is_one), *found]
 
 
 def text_problems(
-    text: str, said: Sequence[str], notes: Sequence[Note], sources: Sequence[Source]
+    text: str,
+    said: Sequence[str],
+    notes: Sequence[Note],
+    sources: Sequence[Source],
+    old: Sequence[str] = (),
 ) -> list[str]:
+    """`old` are the posts the person wrote before."""
     checks = [
         (not said and speaks_of_self(text), "It says I or we, but the person said nothing"),
         (re.search(r"(?<!\w)#[A-Za-z]", text), "It has hashtags"),
         (re.search(r"https?://|www\.", text), "It has links"),
+        (_EMOJI.search(text), "It has emojis"),
     ]
     for host in {httpx.URL(s.url).host for s in sources}:
         author = re.search(rf"\b{_STUDY} (?:by|from|of) {re.escape(host)}", text, re.IGNORECASE)
         checks.append((author, f'{host} is only the site. Write "according to {host}"'))
     for sentence in copied(text, _quotes(notes)):
         checks.append((True, f"Copied from a source without quotation marks: {sentence}"))
+    for sentence in copied(text, old):
+        checks.append((True, f"This is already in an old post: {sentence}"))
     return [problem for found, problem in checks if found]
 
 

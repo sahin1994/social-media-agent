@@ -3,7 +3,7 @@ from helpers import Scripted, source
 
 from social_agent.model import ModelError
 from social_agent.passages import Quote
-from social_agent.profile import Profile
+from social_agent.profile import OldPost, Profile
 from social_agent.research import Note
 from social_agent.sources import Source
 from social_agent.writing import (
@@ -22,6 +22,7 @@ NOTES = [
 ]
 SOURCES = [source("text", id="study")]
 OPENINGS = ["First line.", "Second line.", "Third line."]
+VOICE = OldPost(text="My old post", voice=True)
 GOOD = Draft(openings=OPENINGS, body="In a study, 62% of failed runs repeated a fix.")
 
 
@@ -49,7 +50,7 @@ def test_without_a_question_of_the_model_two_plain_ones_are_asked():
 
 
 def test_the_writer_sees_the_notes_the_words_of_the_person_and_their_rules():
-    profile = Profile(rules=["No emojis"], samples=["My old post"], never_mention=["Acme Corp"])
+    profile = Profile(rules=["No emojis"], posts=[VOICE], never_mention=["Acme Corp"])
     (draft, problems), model = write(GOOD, profile=profile)
     assert (draft, problems) == (GOOD, [])
     [prompt] = model.prompts
@@ -67,6 +68,7 @@ def test_the_writer_sees_the_notes_the_words_of_the_person_and_their_rules():
         (GOOD.model_copy(update={"body": "We've tested this."}), [], "I or we"),
         (GOOD.model_copy(update={"body": "Read it #AI"}), ["x"], "hashtags"),
         (GOOD.model_copy(update={"body": "See https://a.com"}), ["x"], "links"),
+        (GOOD.model_copy(update={"body": "Look here \U0001f447"}), ["x"], "emojis"),
         (GOOD.model_copy(update={"openings": ["Same.", "Same.", "Other."]}), ["x"], "three"),
     ],
 )
@@ -75,6 +77,37 @@ def test_a_draft_that_breaks_a_rule_goes_back_once(bad, said, problem):
     assert (draft, problems) == (GOOD, [])
     assert problem in model.prompts[1]
     assert bad.body[:20] in model.prompts[1]
+
+
+def test_an_old_post_shows_only_how_the_person_sounds():
+    old = "I lost two days to this \U0001f447 https://a.com/x #AI #Agents\nIt was a config file."
+    _, model = write(GOOD, profile=Profile(posts=[OldPost(text=old, voice=True)]))
+    assert "<post>\nI lost two days to this\nIt was a config file.\n</post>" in model.prompts[0]
+
+
+def test_an_old_post_about_the_same_thing_is_not_shown():
+    other = "I cooked for forty people last May. It went wrong twice, and nobody left hungry."
+    posts = [OldPost(text=t, voice=True) for t in ("Agents repeat fixes all day.", other)]
+    _, model = write(GOOD, profile=Profile(posts=posts))
+    assert "forty people" in model.prompts[0]
+    assert "all day" not in model.prompts[0]
+
+
+def test_only_the_beginning_and_the_end_of_an_old_post_are_shown():
+    long = "\n\n".join(["I began on a Monday.", *["Middle. " * 40] * 5, "Who else did this?"])
+    _, model = write(GOOD, profile=Profile(posts=[OldPost(text=long, voice=True)]))
+    shown = model.prompts[0].split("<post>")[1].split("</post>")[0]
+    assert shown.strip().startswith("I began on a Monday.")
+    assert shown.strip().endswith("[...]\nWho else did this?")
+    assert len(shown) < 700
+
+
+def test_a_sentence_of_an_old_post_goes_back_once():
+    same = "Most agent failures are not failures of the model but of the tools around it."
+    bad = GOOD.model_copy(update={"body": f"I saw this last week. {same}"})
+    (draft, problems), model = write(bad, GOOD, profile=Profile(posts=[OldPost(text=same)]))
+    assert (draft, problems) == (GOOD, [])
+    assert f"already in an old post: {same}" in model.prompts[1]
 
 
 def test_a_draft_that_stays_too_long_is_kept_and_the_person_is_told():

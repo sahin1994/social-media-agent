@@ -173,3 +173,29 @@ def test_shows_an_example_instead_of_the_schema_if_there_is_one():
 @pytest.mark.parametrize("kind", [Action, SectionNotes, Questions, Draft, Kinds])
 def test_every_example_fits_its_form(kind):
     kind.model_validate_json(kind.example)
+
+
+def test_an_answer_that_goes_round_in_circles_ends_early():
+    line = "We built it for three weeks. Then we threw it away, and nobody noticed a thing. "
+    pieces = [{"message": {"content": x}, "done": False} for x in ['{"word": "', *[line] * 40]]
+    m, sent = ollama("\n".join(map(json.dumps, pieces)).encode(), '{"word": "yes"}')
+    m.on_call = (calls := []).append
+    assert m.ask("Hello", Word).word == "yes"
+    assert len(calls[0].answer) < 10 * len(line)
+    assert "repeated itself" in calls[0].error
+    assert sent[1]["options"]["temperature"] > 0
+
+
+def test_lists_that_look_alike_are_no_circle():
+    kinds = {"sentences": [{"number": i, "kind": "fact"} for i in range(1, 60)]}
+    m, _ = ollama(json.dumps(kinds))
+    assert len(m.ask("Hello", Kinds).sentences) == 59
+
+
+def test_only_drafts_are_kept_from_repeating_words():
+    # The claim test was made without it, and a judge has to repeat the words of a source
+    m, sent = ollama('{"openings": ["A"], "body": "B"}', '{"word": "yes"}')
+    m.ask("Hello", Draft)
+    m.ask("Hello", Word)
+    assert sent[0]["options"]["repeat_penalty"] > 1
+    assert "repeat_penalty" not in sent[1]["options"]

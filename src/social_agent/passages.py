@@ -19,7 +19,7 @@ _BEFORE_NUMBER = re.compile(
 )
 _MONTH = re.compile(r"\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.$")
 _NEW_BLOCK = re.compile(r"[-*•|#>]|\d+[.)]\s")  # a list item, table row or heading
-_COMMON = frozenset(
+COMMON = frozenset(
     "a about an and are as at be been but by can did do does for from had has have how if in into "
     "is it its more most no not of on or our so than that the their them then there these they "
     "this to up was we were what when which who will with would you your".split()
@@ -156,7 +156,7 @@ def find_passages(claim: str, passages: list[Passage], limit: int = 5) -> list[P
 
 def _word_scores(claim: str, passages: list[Passage]) -> dict[int, float]:
     """How well each passage's words match, from 0 to 1. SQLite does the search."""
-    words = {w for w in re.findall(r"[^\W_]+", claim.lower()) if w not in _COMMON}
+    words = {w for w in re.findall(r"[^\W_]+", claim.lower()) if w not in COMMON}
     if not words or not passages:
         return {}
     with closing(sqlite3.connect(":memory:")) as db:
