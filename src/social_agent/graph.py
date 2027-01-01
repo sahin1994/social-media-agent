@@ -15,7 +15,9 @@ The model only chooses its own actions in "decide". Everything else has a fixed 
 
 import hashlib
 import sqlite3
+import time
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from secrets import token_hex
 from threading import Lock
@@ -32,7 +34,8 @@ from pydantic import BaseModel
 from social_agent.check import Verdict
 from social_agent.claims import Claim, check, list_claims, split_draft, with_context, words_of
 from social_agent.model import Model, ModelError, ModelUnavailable
-from social_agent.profile import PrivateName, Profile, find_names
+from social_agent.places import Item, read_place
+from social_agent.profile import OldPost, Place, PrivateName, Profile, find_names
 from social_agent.record import Kind, Recorder, Step
 from social_agent.research import Action, Note, SourceNotes, Status, decide, read_all, take_notes
 from social_agent.review import (
@@ -59,6 +62,7 @@ from social_agent.suggest import (
     ways,
     write,
 )
+from social_agent.topics import best_matches, choose
 from social_agent.web import SourceBlocked, check_address
 from social_agent.writing import text_problems, work_of, write_draft, write_questions
 
@@ -73,6 +77,7 @@ MAX_PAGES = 12
 MAX_TURNS = 10
 MAX_IDEA = 2000  # characters
 MAX_TITLE = 300
+PLACES_AT_ONCE = 4
 MAX_ANSWER = 3000
 _SUGGEST = "Suggest a change"  # the name of the step
 _NOT_WAITING = "The run is not waiting for you. Continue it first"
@@ -187,6 +192,10 @@ class Agent:
 
     def _go_on(self, run_id: str, reply: dict[str, Any] | None) -> Waiting | None:
         run = self.store.run(run_id)
+        if run.kind == "topics":
+            if reply is not None:
+                raise ReplyError(_NOT_WAITING)
+            return self._search_topics(run_id)
         waiting = self.waiting(run_id)
         if waiting:
             if reply is None:
@@ -247,7 +256,7 @@ class Agent:
             return "running"
         if self.waiting(run.id):
             return "waiting"
-        return "done" if run.state == "failed" else "stopped"
+        return "done" if run.state in ("failed", "done") else "stopped"
 
     def look(self, run_id: str) -> dict[str, Any]:
         """Everything the screens show about a run, also while the agent works on it."""
@@ -267,6 +276,78 @@ class Agent:
             "post": self._shown(state, Post(**state["post"])) if state.get("post") else None,
             "suggestion": self.store.suggestion(run.id),
         }
+
+    # Topics
+
+    def _search_topics(self, run_id: str) -> None:
+        state: RunState = {"run_id": run_id}
+        self._to(state, "researching")
+        try:
+            end, note = self._find_topics(state)
+        except _Halted as e:
+            self._to(state, "researching", str(e))
+            raise Stopped(str(e)) from e
+        finally:
+            self._halt = ""
+        self._to(state, end, note)
+
+    def _find_topics(self, state: RunState) -> tuple[State, str]:
+        """How it ended, and what the person should know about it."""
+        with ThreadPoolExecutor(PLACES_AT_ONCE) as pool:
+            read = list(pool.map(lambda p: self._read_place(state, p), self.profile.places))
+        items = [item for found in read for item in found or []]
+        if all(found is None for found in read):
+            return "failed", "None of your places could be read"
+        why = "Only what fits your topics is shown, and nothing twice"
+        with self._step(state, "Compare with your topics", "plain code", why) as step:
+            matches = best_matches(items, self.profile, self._seen_topics())
+            step.output = {
+                "new": len(items), "kept": [[m.item.title, m.fits, m.item.place] for m in matches]
+            }  # fmt: skip
+        if not matches:
+            return "done", "Nothing new fits your topics"
+        why = "To find those to which you can add something of your own"
+        with self._step(state, "Choose topics", "AI model", why) as step:
+            topics = choose(matches, self.profile, self.model, [p.text for p in self.old_posts()])
+            step.output = [t.model_dump(mode="json") for t in topics]
+        self._stop_now()
+        self.store.keep_topics(state["run_id"], topics)
+        if any(t.question for t in topics):
+            return "done", ""
+        return "done", "The model gave no answer, so the best matches are shown without questions"
+
+    def _read_place(self, state: RunState, place: Place) -> list[Item] | None:
+        """None if it could not be read."""
+        about, why = place.model_dump(), "You chose this place"
+        with self._step(state, "Read a place", "search and reading", why, about) as step:
+            try:
+                names = find_names(place.where, self.profile.never_mention)
+                if names and place.kind != "folder":  # a folder stays on this computer
+                    raise SourceBlocked(str(PrivateName(names)))
+                items = read_place(place, self._web, step.sent)
+            except SourceBlocked as e:
+                step.output = {"found": [], "problem": e.reason}
+                return None
+            step.output = {"found": [i.title for i in items], "problem": ""}
+        return items
+
+    def _seen_topics(self) -> set[str]:
+        """A repo or a note can come back after a week, because it may have changed."""
+        week = time.time() - 7 * 24 * 3600
+        lasting = ("news", "papers")
+        return {
+            t.topic["url"]
+            for t in self.store.topics()
+            if t.topic["kind"] in lasting or t.shown > week
+        }
+
+    def old_posts(self) -> list[OldPost]:
+        """What the person wrote before, and what they approved here."""
+        here = [
+            OldPost(text=text, day=time.strftime("%Y-%m-%d", time.localtime(at)))
+            for _, text, at in self.store.approved()
+        ]
+        return [*self.profile.posts, *here]
 
     # Suggestions
 
@@ -611,7 +692,11 @@ class Agent:
         why = "Only you know what you saw and think"
         with self._step(state, "Write questions", "AI model", why) as step:
             notes, sources = self._noted(state)
-            step.output = write_questions(state["idea"], notes, sources, self.model)
+            questions = write_questions(state["idea"], notes, sources, self.model)
+            # The question that made the person choose the topic comes first
+            topic = self.store.topic_of(state["run_id"])
+            first = [topic.topic["question"]] if topic and topic.topic["question"] else []
+            step.output = list(dict.fromkeys([*first, *questions]))[:3]
         return {"questions": step.output}
 
     def _wait_for_answers(self, state: RunState) -> RunState:

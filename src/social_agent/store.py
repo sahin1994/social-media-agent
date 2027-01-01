@@ -17,7 +17,14 @@ from social_agent.model import ModelCall
 from social_agent.sources import Source
 
 State = Literal[
-    "researching", "waiting for answers", "writing", "in review", "approved", "published", "failed"
+    "researching",
+    "waiting for answers",
+    "writing",
+    "in review",
+    "approved",
+    "published",
+    "failed",
+    "done",  # a search for topics
 ]
 _TABLES = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -35,8 +42,12 @@ CREATE TABLE IF NOT EXISTS versions (
     run_id INTEGER, number INTEGER, parent INTEGER, what TEXT, created REAL, post TEXT,
     PRIMARY KEY (run_id, number));
 CREATE TABLE IF NOT EXISTS suggestions (run_id INTEGER PRIMARY KEY, at REAL, suggestion TEXT);
+CREATE TABLE IF NOT EXISTS topics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER, shown REAL, kind TEXT, url TEXT,
+    topic TEXT, state TEXT DEFAULT 'new', post_id INTEGER);
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
+TOPIC_DAYS = 90  # so long it is remembered that a topic was shown
 _NEW_COLUMNS = {  # of runs. A file from before gets them when it is opened
     "kind": "TEXT DEFAULT 'post'",
     "own_idea": "INTEGER DEFAULT 1",
@@ -86,6 +97,15 @@ class SavedStep(BaseModel):
     error: str
     started: float
     ended: float | None  # None while it runs, or if the program was stopped in it
+
+
+class SavedTopic(BaseModel):
+    id: int
+    run_id: str
+    shown: float
+    topic: dict[str, Any]
+    state: Literal["new", "written", "turned down"]
+    post_id: str | None
 
 
 class Store:
@@ -209,10 +229,46 @@ class Store:
         self._do("DELETE FROM runs WHERE id = ?", id)
         for table in ("steps", "sources", "answers", "versions", "suggestions"):
             self._do(f"DELETE FROM {table} WHERE run_id = ?", id)
+        self._do("UPDATE topics SET post_id = NULL WHERE post_id = ?", id)
         # The time stays, because the search engines still count it
         self._do("UPDATE searches SET query = '', results = '[]' WHERE run_id = ?", id)
         self._do("PRAGMA wal_checkpoint(TRUNCATE)")
         (self.path.parent / "locks" / str(int(id))).unlink(missing_ok=True)
+
+    def approved(self) -> list[tuple[str, str, float]]:
+        """The run, the text and the time of every approved post."""
+        rows = self._do("SELECT id, approved_text, approved_at FROM runs WHERE approved_at > 0")
+        return [(str(row["id"]), row["approved_text"], row["approved_at"]) for row in rows]
+
+    # Topics
+
+    def keep_topics(self, run_id: str, topics: Iterable[Any]) -> None:
+        now = time.time()
+        for t in topics:
+            self._do(
+                "INSERT INTO topics (run_id, shown, kind, url, topic) VALUES (?, ?, ?, ?, ?)",
+                run_id, now, t.kind, t.url, _json(t),
+            )  # fmt: skip
+        self._do("DELETE FROM topics WHERE shown < ?", now - TOPIC_DAYS * 24 * 3600)
+
+    def topics(self, since: float = 0) -> list[SavedTopic]:
+        """Those of the newest search first."""
+        rows = self._do("SELECT * FROM topics WHERE shown > ? ORDER BY run_id DESC, id", since)
+        return [_topic(row) for row in rows]
+
+    def topic(self, id: int) -> SavedTopic:
+        rows = self._do("SELECT * FROM topics WHERE id = ?", id) if abs(id) < 2**63 else []
+        if not rows:
+            raise NoRun(f"from topic {id}")
+        return _topic(rows[0])
+
+    def topic_of(self, run_id: str) -> SavedTopic | None:
+        """The topic a post was started from."""
+        rows = self._do("SELECT * FROM topics WHERE post_id = ?", run_id)
+        return _topic(rows[0]) if rows else None
+
+    def mark_topic(self, id: int, state: str, post_id: str | None = None) -> None:
+        self._do("UPDATE topics SET state = ?, post_id = ? WHERE id = ?", state, post_id, id)
 
     # Versions of a post
 
@@ -347,6 +403,11 @@ def _json(value: Any) -> str:
 def _run(row: sqlite3.Row) -> Run:
     lists = {key: json.loads(row[key]) for key in ("links", "own_links")}
     return Run(**{**dict(row), "id": str(row["id"]), **lists})
+
+
+def _topic(row: sqlite3.Row) -> SavedTopic:
+    ids = {key: str(row[key]) if row[key] else None for key in ("run_id", "post_id")}
+    return SavedTopic(**{**dict(row), **ids, "topic": json.loads(row["topic"])})
 
 
 def _step(row: sqlite3.Row) -> SavedStep:

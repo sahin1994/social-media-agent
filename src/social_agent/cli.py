@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Timer
 from typing import Any
 
-from social_agent import searxng
+from social_agent import searxng, today
 from social_agent.build import Kit, home
 from social_agent.graph import Agent, Stopped, Waiting
 from social_agent.profile import Profile, ProfileError, load_profile, save_profile
@@ -75,9 +75,12 @@ def _options() -> argparse.ArgumentParser:
         return added
 
     new = command("new", _new, "start a post from an idea")
-    new.add_argument("idea")
+    new.add_argument("idea", nargs="?", default="")
     new.add_argument("--link", action="append", default=[], help="a page to read")
     new.add_argument("--mine", action="append", default=[], help="your own page or repo")
+    new.add_argument("--topic", type=int, help="the number of a topic of today")
+    find = command("today", _today, "find topics for today")
+    find.add_argument("--again", action="store_true", help="look again, although you did today")
     go_on = command("continue", _continue, "carry on, by default with the newest post")
     go_on.add_argument("id", nargs="?")
     command("runs", _runs, "list all posts")
@@ -98,8 +101,47 @@ def _options() -> argparse.ArgumentParser:
 # Commands
 
 
+def _today(chosen: argparse.Namespace) -> None:
+    agent = build_agent(home())
+    run_id, is_new = today.begin(agent, chosen.again)
+    if is_new:
+        try:
+            agent.go_on(run_id)
+        except (Stopped, KeyboardInterrupt) as e:
+            print(str(e) or "Stopped.")
+            return
+    seen = today.overview(agent)
+    for place in seen["search"]["places"]:
+        if place["problem"]:
+            print(f"Could not read {place['where']}: {place['problem']}")
+    if seen["search"]["note"]:
+        print(seen["search"]["note"])
+    for topic in seen["topics"]:
+        if topic["state"] != "new":
+            continue
+        fits = f", fits {topic['fits']}" if topic["fits"] else ""
+        print(f"\n{topic['id']:>4}  {topic['title']}\n      {topic['place']}{fits}")
+        if topic["question"]:
+            print(f"      {topic['question']}")
+        if topic["close_to"]:
+            print(f"      You wrote about something close: {topic['close_to'][:70]}")
+        print(f"      social-agent new --topic {topic['id']}")
+
+
 def _new(chosen: argparse.Namespace) -> None:
     agent = build_agent(home())
+    if chosen.topic is not None:
+        run_id = today.start(agent, chosen.topic, chosen.idea)
+        try:
+            waiting = agent.go_on(run_id)
+        except (Stopped, KeyboardInterrupt) as e:
+            _say_saved(run_id, e)
+            return
+        _talk(agent, run_id, waiting)
+        return
+    for old in today.repeats(agent, chosen.idea):
+        begin = old["text"].partition("\n")[0][:70]
+        print(f"You wrote about something close{' on ' * bool(old['day'])}{old['day']}: {begin}")
     if not (chosen.link or chosen.mine or searxng.is_running()):
         print("The search service is not running, so only your own words can be used.")
         print("Start it with: social-agent search start   or give pages with --link")

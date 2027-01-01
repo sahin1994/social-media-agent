@@ -9,9 +9,6 @@ import os
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime
-from email.utils import parsedate_to_datetime
-from html import unescape
 from pathlib import Path
 from typing import Literal
 
@@ -19,6 +16,7 @@ import httpx
 from lxml import etree, html
 from pydantic import BaseModel
 
+from social_agent.feeds import entries_of, inside, plain_text, when
 from social_agent.profile import Place
 from social_agent.sources import download
 from social_agent.web import SourceBlocked, check_address
@@ -30,8 +28,6 @@ MAX_TEXT = 1500
 MAX_NOTES = 50  # the newest of a folder
 MAX_FILES = 20_000  # looked at in a folder, so that a whole disk does not take forever
 MAX_NOTE_BYTES = 100_000
-_BLOCK = re.compile(r"</?(?:p|br|div|li|ul|ol|h\d|tr|td|pre|blockquote)\b[^>]*>", re.IGNORECASE)
-_TAG = re.compile(r"</?[a-zA-Z][^>]*>|<!--.*?-->", re.DOTALL)
 _HEAD = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)  # settings at the top of a note
 _MARKS = re.compile(r"^(?:#+|>|[-*+]) +|[*_`]{1,3}(?=\S)|(?<=\S)[*_`]{1,3}", re.MULTILINE)
 _PAPER = re.compile(r"\d{4}\.\d{4,5}")
@@ -84,10 +80,10 @@ Get = Callable[[str], tuple[bytes, str]]
 def _news(place: Place, get: Get) -> list[Item]:
     address = place.where
     content, kind = get(address)
-    entries = _entries(content)
+    entries = entries_of(content)
     if entries is None and "html" in kind:
         address = _feed_of(content, address)
-        entries = _entries(get(address)[0])
+        entries = entries_of(get(address)[0])
     if entries is None:
         raise SourceBlocked("There is no feed at this address")
     name = check_address(place.where).host.removeprefix("www.")
@@ -96,10 +92,10 @@ def _news(place: Place, get: Get) -> list[Item]:
 
 def _arxiv(place: Place, get: Get) -> list[Item]:
     address = f"https://rss.arxiv.org/rss/{place.where}"
-    entries = _entries(get(address)[0])
+    entries = entries_of(get(address)[0])
     if entries is None:
         raise SourceBlocked("arXiv sent no feed")
-    new = [e for e in entries if not _inside(e, "announce_type").startswith("replace")]
+    new = [e for e in entries if not inside(e, "announce_type").startswith("replace")]
     items = _items(new, "papers", f"arXiv {place.where}", address)
     for item in items:
         item.text = _ABSTRACT.sub("", item.text)
@@ -118,16 +114,14 @@ def _daily(get: Get) -> list[Item]:
         paper = entry.get("paper") if isinstance(entry, dict) else None
         if not isinstance(paper, dict) or not _PAPER.fullmatch(str(paper.get("id"))):
             continue
-        if title := _plain(str(paper.get("title") or ""))[:MAX_TITLE]:
+        if title := plain_text(str(paper.get("title") or ""))[:MAX_TITLE]:
             items.append(
                 Item(
                     kind="papers",
                     title=title,
                     url=f"https://arxiv.org/abs/{paper['id']}",
-                    text=_plain(str(paper.get("summary") or ""))[:MAX_TEXT],
-                    at=_when(
-                        str(paper.get("submittedOnDailyAt") or paper.get("publishedAt") or "")
-                    ),
+                    text=plain_text(str(paper.get("summary") or ""))[:MAX_TEXT],
+                    at=when(str(paper.get("submittedOnDailyAt") or paper.get("publishedAt") or "")),
                     place="Hugging Face daily papers",
                 )
             )
@@ -138,14 +132,14 @@ def _repo(place: Place, get: Get, now: float) -> list[Item]:
     """One item for the whole repo: a single change is too small for a post."""
     address = f"https://github.com/{place.where}"
     try:
-        entries = _entries(get(f"{address}/commits.atom")[0])
+        entries = entries_of(get(f"{address}/commits.atom")[0])
     except SourceBlocked as e:
         if "404" in e.reason:
             raise SourceBlocked("There is no such repo, or it is private") from e
         raise
     if entries is None:
         raise SourceBlocked("GitHub sent no list of changes")
-    changes = [(_plain(_inside(e, "title")), _when(_inside(e, "updated"))) for e in entries]
+    changes = [(plain_text(inside(e, "title")), when(inside(e, "updated"))) for e in entries]
     kept = [
         (title, at)
         for title, at in changes
@@ -207,39 +201,12 @@ def _note(path: Path, at: float, place: str) -> Item | None:
     )
 
 
-def _entries(content: bytes) -> list[etree._Element] | None:
-    """The entries of a feed, or None if this is no feed. Many feeds have small mistakes, so those
-    are forgiven. Nothing that a feed names is loaded or filled in."""
-    parser = etree.XMLParser(
-        recover=True, resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
-    )
-    try:
-        top = etree.fromstring(content.strip(), parser)
-    except (etree.XMLSyntaxError, ValueError):
-        return None
-    if top is None or etree.QName(top).localname not in ("rss", "feed", "RDF"):
-        return None
-    found = list(top.iter("{*}item", "{*}entry"))
-    with_link = [e for e in found if _inside(e, "title")]
-    broken = len(parser.error_log) > 0
-    return None if broken and not with_link else found
-
-
-def _inside(entry: etree._Element, *names: str) -> str:
-    """The text of the first of these that has one."""
-    for name in names:
-        for part in entry.iterchildren(f"{{*}}{name}"):
-            if text := "".join(part.itertext(etree.Element)).strip():
-                return text
-    return ""
-
-
 def _items(
     entries: list[etree._Element], kind: Literal["news", "papers"], place: str, feed: str
 ) -> list[Item]:
     items = []
     for entry in entries:
-        title = _plain(_inside(entry, "title"))[:MAX_TITLE]
+        title = plain_text(inside(entry, "title"))[:MAX_TITLE]
         try:
             url = str(check_address(httpx.URL(feed).join(_link(entry))))
         except (SourceBlocked, httpx.InvalidURL):
@@ -250,10 +217,10 @@ def _items(
                     kind=kind,
                     title=title,
                     url=url,
-                    text=_plain(_inside(entry, "description", "summary", "content", "encoded"))[
+                    text=plain_text(inside(entry, "description", "summary", "content", "encoded"))[
                         :MAX_TEXT
                     ],
-                    at=_when(_inside(entry, "pubDate", "published", "updated", "date")),
+                    at=when(inside(entry, "pubDate", "published", "updated", "date")),
                     place=place,
                 )
             )
@@ -284,19 +251,3 @@ def _feed_of(page: bytes, address: str) -> str:
             if found != address:
                 return found
     raise SourceBlocked("There is no feed at this address")
-
-
-def _when(text: str) -> float | None:
-    for read in (datetime.fromisoformat, parsedate_to_datetime):
-        try:
-            return read(text.strip()).timestamp()
-        except (ValueError, TypeError, OverflowError):
-            continue
-    return None
-
-
-def _plain(text: str) -> str:
-    """Feeds wrap their text in HTML, and some of them twice."""
-    for _ in range(2):
-        text = unescape(_TAG.sub("", _BLOCK.sub(" ", text)))
-    return " ".join(text.split())

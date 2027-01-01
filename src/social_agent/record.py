@@ -99,6 +99,14 @@ def about(step: SavedStep, length: int = 0) -> str:
             text = f"{STATES.get(output.get('state', ''), '')}: {step.input}"
         case "Check a claim":
             text = f"{output.get('result', '')}: {step.input}"
+        case "Read a place":
+            where = step.input.get("where") if isinstance(step.input, dict) else ""
+            text = output.get("problem") or f"{len(output.get('found', []))} new"
+            text = f"{where}: {text}"
+        case "Compare with your topics":
+            text = f"{len(output.get('kept', []))} of {output.get('new', 0)} fit"
+        case "Choose topics":
+            text = _count(step.output if isinstance(step.output, list) else [], "topic")
         case _:
             text = ""
     text = " ".join(str(text).split())

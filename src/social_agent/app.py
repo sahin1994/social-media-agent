@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from social_agent import searxng
+from social_agent import searxng, today
 from social_agent.build import Kit
 from social_agent.graph import Agent
 from social_agent.profile import Profile, ProfileError, WrongProfile, change_profile, load_profile
@@ -44,9 +44,22 @@ _STATUS = {ReplyError: 422, WrongProfile: 422, Busy: 409, NoRun: 404, ProfileErr
 
 
 class NewPost(BaseModel):
-    idea: str
+    idea: str = ""
     links: list[str] = []
     own_links: list[str] = []
+    own_idea: bool = True
+
+
+class NewSearch(BaseModel):
+    again: bool = False  # the person asked for it. Otherwise one a day is enough
+
+
+class Started(BaseModel):
+    idea: str = ""
+
+
+class TurnedDown(BaseModel):
+    turned_down: bool
 
 
 class Answers(BaseModel):
@@ -175,6 +188,38 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         worker.use(new)
         return new
 
+    # Topics
+
+    @app.get("/api/today")
+    def topics() -> dict[str, Any]:
+        seen = today.overview(reader.agent())
+        if seen["search"] and worker.is_working(seen["search"]["id"]):  # before it has its lock
+            seen["search"]["doing"] = "running"
+        return seen
+
+    @app.post("/api/today")
+    def find_topics(wanted: NewSearch) -> dict[str, Any]:
+        id, is_new = today.begin(reader.agent(), wanted.again)
+        if is_new:
+            worker.run(id, wait=0.05)
+        return topics()
+
+    @app.post("/api/topics/{id}/start")
+    def start(id: int, given: Started) -> dict[str, Any]:
+        post = today.start(reader.agent(), id, given.idea)
+        if not kit.store.steps(post) and not worker.is_working(post):
+            worker.run(post, wait=0.05)
+        return look(post)
+
+    @app.put("/api/topics/{id}")
+    def turn_down(id: int, given: TurnedDown) -> dict[str, Any]:
+        today.turn_down(reader.agent(), id, given.turned_down)
+        return topics()
+
+    @app.post("/api/repeats")
+    def repeats(given: Started) -> list[dict[str, Any]]:
+        return today.repeats(reader.agent(), given.idea)
+
     # Posts
 
     @app.get("/api/posts")
@@ -185,7 +230,7 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
     @app.post("/api/posts")
     def new(post: NewPost) -> dict[str, Any]:
         agent = reader.agent()
-        id = agent.new(post.idea, post.links, post.own_links)
+        id = agent.new(post.idea, post.links, post.own_links, post.own_idea)
         worker.run(id, wait=0.05)
         return look(id)
 
@@ -263,11 +308,14 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
         return worker.is_working(id) or worker.is_suggesting(id) or kit.store.is_held(id)
 
     def seen_steps(id: str) -> list[SavedStep]:
-        """A step that never ended is only alive if it is the last one of a working run."""
-        run_id = kit.store.run(id).id
+        """A step that never ended is only alive if it is the last one of a working run. Only the
+        places of a search for topics are read at the same time."""
+        run = kit.store.run(id)
+        run_id = run.id
         running = is_running(run_id)
         found = kit.store.steps(run_id)
-        for s in found[:-1] if running else found:
+        alive = len(found) if run.kind == "topics" else 1
+        for s in found[:-alive] if running else found:
             if s.ended is None:
                 s.ended, s.error = s.started, "It was cut off when the app was closed"
         return found

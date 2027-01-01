@@ -12,6 +12,7 @@ import pypdfium2
 import trafilatura
 from pydantic import BaseModel
 
+from social_agent.feeds import entries_of, inside, plain_text
 from social_agent.web import MAX_SECONDS, SourceBlocked, check_address
 
 logging.getLogger("trafilatura").setLevel(logging.CRITICAL)  # we report failures ourselves
@@ -27,6 +28,7 @@ _ROBOT_CHECK = re.compile(
 
 _SIGN_IN = re.compile(r"(?:subscribe|sign in|log in|register) to (?:continue|read)", re.IGNORECASE)
 _ARXIV = re.compile(r"https?://(?:www\.)?arxiv\.org/abs/([\w./-]+)")
+_CHANGES = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/commits/?")
 _CUT = re.compile(r"\.\.\.|\u2026")
 _CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?([\w-]+)", re.IGNORECASE)
 
@@ -48,6 +50,8 @@ class Source(BaseModel):
 
 def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
     """An empty title, or one that a search engine cut, is taken from the page."""
+    if changes := _CHANGES.fullmatch(url):
+        return _read_changes(id, changes[1], url, client)
     given, title = title, "" if _CUT.search(title) else title
     address = check_address(url)
     unnamed = f"{address.host}{address.path}".rstrip("/")
@@ -83,6 +87,19 @@ def read_source(id: str, title: str, url: str, client: httpx.Client) -> Source:
     return Source(
         id=id, title=title, url=url, pages=[Page(number=None, text=text)], full_text=full_text
     )
+
+
+def _read_changes(id: str, repo: str, url: str, client: httpx.Client) -> Source:
+    """The page itself shows its list only in a browser, but its feed has every message."""
+    entries = entries_of(download(f"https://github.com/{repo}/commits.atom", client)[0])
+    lines = [
+        f"{inside(e, 'updated')[:10]}: {plain_text(inside(e, 'content') or inside(e, 'title'))}"
+        for e in entries or []
+    ]
+    if not lines:
+        raise SourceBlocked("GitHub sent no list of changes")
+    page = Page(number=None, text="\n\n".join(lines))
+    return Source(id=id, title=f"Changes in {repo}", url=url, pages=[page])
 
 
 def _paper_title(url: str, client: httpx.Client) -> str:
