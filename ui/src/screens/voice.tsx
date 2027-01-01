@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { type OldPost, type Profile, useProfile } from "../api";
 import { Icon } from "../icons";
 import { Confirm, Problem, Title } from "../parts";
-import { count, dayOf } from "../text";
+import { count, dayOf, firstLine } from "../text";
 
 const MAX_VOICE = 3;
 const FIRST = 6; // old posts shown before "Show all"
@@ -96,7 +96,7 @@ function OldPosts({ posts, save, busy }: { posts: OldPost[]; save: (changes: Par
       <NewPost onAdd={(post) => save({ posts: [post, ...posts] })} busy={busy} />
       {leaving && (
         <Confirm
-          text={<>Take <b>{firstLine(leaving)}</b> out of this list? Nothing changes where you published it.</>}
+          text={<>Take <b>{firstLine(leaving.text)}</b> out of this list? Nothing changes where you published it.</>}
           yes="Take it out" onYes={() => void save({ posts: posts.filter((p) => p !== leaving) })} onClose={() => setLeaving(null)}
         />
       )}
@@ -104,21 +104,19 @@ function OldPosts({ posts, save, busy }: { posts: OldPost[]; save: (changes: Par
   );
 }
 
-const firstLine = (post: OldPost) => post.text.split("\n")[0]!.slice(0, 140);
-
 function Old({ post, full, busy, onTurn, onRemove }: { post: OldPost; full: boolean; busy: boolean; onTurn: () => void; onRemove: () => void }) {
   const id = useId();
   return (
     <>
       <input id={id} type="checkbox" checked={post.voice} disabled={full || busy} onChange={onTurn} />
       <div>
-        <label htmlFor={id} className="said">{firstLine(post)}</label>
+        <label htmlFor={id} className="said">{firstLine(post.text)}</label>
         <details>
           <summary className="small">{post.day ? `Read it, ${dayOf(post.day)}` : "Read it"}</summary>
           <div className="box said" style={{ whiteSpace: "pre-line" }}>{post.text}</div>
         </details>
       </div>
-      <button className="icon-button" aria-label={`Take out "${firstLine(post)}"`} disabled={busy} onClick={onRemove}><Icon name="bin" /></button>
+      <button className="icon-button" aria-label={`Take out "${firstLine(post.text)}"`} disabled={busy} onClick={onRemove}><Icon name="bin" /></button>
     </>
   );
 }

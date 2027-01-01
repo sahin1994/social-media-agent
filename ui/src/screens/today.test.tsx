@@ -130,3 +130,10 @@ it("a search for topics has its own page of steps", async () => {
   expect(await screen.findByText("The search is done")).toBeTruthy();
   expect(screen.queryByText("This post could not be written")).toBeNull();
 });
+
+it("puts a topic with a question first", async () => {
+  answers({ "/today": today({ topics: [topic({ question: "" }), topic({ id: 2, title: "Asked about" })] }) });
+  open("/");
+  await screen.findByText("Asked about");
+  expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 2).map((h) => h.textContent)).toEqual(["Asked about", "Agents repeat fixes again"]);
+});

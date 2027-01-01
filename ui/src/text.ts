@@ -55,4 +55,10 @@ export function ideaAndLinks(line: string): { idea: string; links: string[] } {
 
 export const isRepo = (url: string): boolean => REPO.test(url);
 
+/** The first line of a post, cut between two words when it is long. */
+export function firstLine(text: string, most = 140): string {
+  const line = text.trimStart().split("\n")[0]!;
+  return line.length <= most ? line : `${line.slice(0, most).replace(/\s+\S*$/, "")} ...`;
+}
+
 export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

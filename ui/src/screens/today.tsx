@@ -59,12 +59,10 @@ export function TodayScreen() {
         <span className="quiet">{day(Date.now() / 1000)}</span>
       </div>
       <StartBox />
-      <div className="stack" style={{ marginTop: 14 }}>
-        <Problem>{problem || error?.message}</Problem>
-        {status.data?.model.problem && (
-          <p className="problem">{status.data.model.problem}. <Link to="/settings">See what to do</Link></p>
-        )}
-      </div>
+      <Problem>{problem || error?.message}</Problem>
+      {status.data?.model.problem && (
+        <p className="problem">{status.data.model.problem}. <Link to="/settings">See what to do</Link></p>
+      )}
       {data && (
         <div className="columns">
           <div className="stack">
@@ -77,7 +75,7 @@ export function TodayScreen() {
             )}
           </div>
           <aside className="stack">
-            {data.search && !data.needs && <Search search={data.search} kept={data.topics.length} busy={busy} onAgain={() => void change("POST", "/today", { again: true })} />}
+            {data.search && data.search.doing !== "running" && !data.needs && <Search search={data.search} kept={data.topics.length} busy={busy} onAgain={() => void change("POST", "/today", { again: true })} />}
             <Waiting />
             {data.counts.shown > 0 && (
               <section className="card">
@@ -173,8 +171,10 @@ function Topics({ data, ...acts }: { data: Today } & Acts) {
   const [only, setOnly] = useState<Kind | "all">("all");
   const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => data.topics.some((t) => t.kind === k));
   const picked = only !== "all" && kinds.includes(only) ? only : "all";
-  const seen = data.topics.filter((t) => picked === "all" || t.kind === picked);
-  const best = seen.find((t) => t.state === "new");
+  const fitting = data.topics.filter((t) => picked === "all" || t.kind === picked);
+  const fresh = fitting.filter((t) => t.state === "new");
+  const best = fresh.find((t) => t.question) ?? fresh[0]; // a question shows what the person could add
+  const seen = best ? [best, ...fitting.filter((t) => t !== best)] : fitting;
   const doing = data.search?.doing;
 
   if (!data.search || doing === "running") return <Looking search={data.search} />;
@@ -243,12 +243,12 @@ function Card({ topic, top = false, busy, write, turnDown }: { topic: Topic; top
 function Search({ search, kept, busy, onAgain }: { search: NonNullable<Today["search"]>; kept: number; busy: boolean; onAgain: () => void }) {
   const wrong = search.places.filter((p) => p.problem);
   const found = search.places.reduce((n, p) => n + (p.found ?? 0), 0);
-  const isGoing = search.doing === "running";
+  const when = ago(search.created);
   return (
     <section className="card stack">
       <div>
-        <h2>The search of {ago(search.created)}</h2>
-        {!isGoing && <p>Looked at {count(found, "new thing")} from {count(search.places.length - wrong.length, "place")} and kept {kept}.</p>}
+        <h2>{when === "today" ? "Today's search" : `Last search, ${when}`}</h2>
+        <p>Looked at {count(found, "new thing")} from {count(search.places.length - wrong.length, "place")} and kept {kept}.</p>
       </div>
       {wrong.length > 0 && (
         <div>
@@ -259,7 +259,7 @@ function Search({ search, kept, busy, onAgain }: { search: NonNullable<Today["se
         </div>
       )}
       <div className="row">
-        <button className="button" disabled={busy || isGoing} onClick={onAgain}>Look again</button>
+        <button className="button" disabled={busy} onClick={onAgain}>Look again</button>
         <Link className="link" to={`/activity/${search.id}`}>See what the agent did</Link>
       </div>
     </section>

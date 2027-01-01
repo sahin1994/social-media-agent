@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { call, type Repeat } from "./api";
-import { dayOf } from "./text";
+import { dayOf, firstLine } from "./text";
 
 const WAIT = 500; // ms without typing
 
@@ -35,11 +35,10 @@ export function Repeats({ idea }: { idea: string }) {
 }
 
 function Old({ post }: { post: Repeat }) {
-  const [first, ...rest] = post.text.split("\n");
   return (
     <details>
-      <summary>{first!.slice(0, 120)}{post.day && `, ${dayOf(post.day)}`}</summary>
-      <blockquote style={{ whiteSpace: "pre-line" }}>{rest.join("\n").trim() || first}</blockquote>
+      <summary>{firstLine(post.text, 120)}{post.day && `, ${dayOf(post.day)}`}</summary>
+      <blockquote style={{ whiteSpace: "pre-line" }}>{post.text}</blockquote>
       {post.post && <Link className="link" to={`/posts/${post.post}`}>Open it</Link>}
     </details>
   );

@@ -128,6 +128,7 @@ main { min-width: 0; }
 
 /* Today */
 .start { display: grid; gap: 10px; margin-top: 20px; }
+.start ~ .problem { margin-top: 14px; }
 .start .line { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 10px; background: var(--card); }
 .start .input { flex: 1; min-width: 0; border-color: transparent; }
 .start .choice { border: 0; padding: 4px 8px; }
@@ -159,7 +160,7 @@ main { min-width: 0; }
 section.lines { padding: 18px 22px; border-radius: 10px; }
 section.lines.on-color { background: var(--back); }
 .lines ul { margin: 8px 0 12px; }
-.lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent); overflow-wrap: anywhere; }
+.lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent); overflow-wrap: anywhere; }
 .lines li > span { min-width: 0; }
 .lines .icon-button { margin-right: -12px; flex: none; }
 .lines form { display: flex; gap: 8px; }
@@ -167,6 +168,7 @@ section.lines.on-color { background: var(--back); }
 .old li { display: grid; grid-template-columns: 24px minmax(0, 1fr) 44px; gap: 0 10px; align-items: start; padding: 12px 0 4px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .old input { width: 20px; height: 20px; margin: 4px 0 0; accent-color: var(--main); }
 .old label { display: block; font-size: 18px; line-height: 1.45; }
+.place .input { height: 46px; }
 .place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 12px; align-items: end; }
 
 /* Two columns that become one */
