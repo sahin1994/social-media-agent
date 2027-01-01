@@ -202,6 +202,9 @@ def test_an_own_repo_is_read_with_its_changes(build):
     pages = {s["url"]: s for s in agent.look(post)["sources"]}
     [changes] = agent.store.sources(post, [pages[f"{REPO}/commits"]["id"]])
     assert changes.title == "Changes in me/judge"
+    names = [step.name for step in agent.store.steps(post)]
+    assert "Search the web" not in names
+    assert "Decide what to do" not in names
     assert "It was wrong in 3 of 10 cases." in changes.pages[0].text
     assert "<" not in changes.pages[0].text
 

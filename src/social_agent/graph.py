@@ -612,6 +612,9 @@ class Agent:
         }
 
     def _decide(self, state: RunState) -> RunState:
+        run = self.store.run(state["run_id"])
+        if not run.own_idea and any(p["own"] for p in state.get("kept", [])):
+            return {"action": None}  # only about the person's own work, and the web knows nothing
         status = Status(
             idea=state["idea"],
             results=state.get("results", []),
