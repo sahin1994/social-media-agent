@@ -107,7 +107,8 @@ Run `uv run social-agent app --no-browser` and, in a second window, `npm --prefi
 - Seven places with 320 new things were read in about 4 seconds, 21 fit the topics, and the model needed about half a minute to choose five. At first it listed everything it saw and two topics were left. Now it fills a form with one place for each topic.
 - Three searches in a row gave fifteen different topics. One came without a question, because the question the model wrote did not pass the checks.
 - The warning found 16 of 18 ideas that repeat an old post, and was wrong for 1 of 16 others. It was tuned on these posts, so expect less on yours.
-- 20 drafts for a person who answered nothing: no invented experience. One said "we" for people in general, and that is marked in the app.
+- 20 drafts for a person who answered nothing: no invented experience. Three said "we" or "us" for people in general, and the app points it out.
+- A whole post from a new paper first came out as a list of 1,600 characters that said "That habit led me to build ZizkaDB", a product of somebody else. The check marked that sentence. Now the writer gets only the facts that fit into a post and is told who made them. The next one had 873 characters and no such claim. Three of its sentences were still too close to the source, and the app says so beside the draft.
 - Ten ideas were written with and without the old posts. The drafts are clearly different, and none copied an old post. Whether they sound more like the person is for the person to say: `uv run python -m evals.voice pairs` makes a page that hides which is which.
 
 **The first version**
