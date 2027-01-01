@@ -15,7 +15,7 @@ from social_agent.store import SavedStep, Store
 from social_agent.web import open_client
 
 MODEL = "ornith:9b"  # the smallest model that passed the claim test
-TESTED = {MODEL, "qwen3.5:latest"}  # these passed it, see docs/claim-test.md
+TESTED = {MODEL, "qwen3.5:latest"}  # these passed it, see docs/results.md
 
 
 def home() -> Path:

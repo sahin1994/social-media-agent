@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" text-anchor="middle">
+<title id="t">From an idea to an approved post</title>
+<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4a4d78"/></marker></defs>
+<rect width="960" height="400" rx="12" fill="#e7e9ff"/>
+<rect x="24" y="52" width="164" height="92" rx="8" fill="#ffe24a" stroke="#4a4d78" stroke-width="1"/>
+<text x="106" y="93.5" fill="#17183a" font-weight="700" font-size="16">Your idea</text>
+<text x="106" y="112.5" fill="#17183a" font-size="13.5">or a topic from Today</text>
+<rect x="261" y="52" width="164" height="92" rx="8" fill="#ffffff" stroke="#4a4d78" stroke-width="1"/>
+<text x="343" y="84" fill="#17183a" font-weight="700" font-size="16">Read pages</text>
+<text x="343" y="103" fill="#17183a" font-size="13.5">keep the sentences</text>
+<text x="343" y="122" fill="#17183a" font-size="13.5">that matter</text>
+<rect x="498" y="52" width="164" height="92" rx="8" fill="#2b34d6" stroke="#4a4d78" stroke-width="0"/>
+<text x="580" y="84" fill="#ffffff" font-weight="700" font-size="16">Decide</text>
+<text x="580" y="103" fill="#ffffff" font-size="13.5">search, read more,</text>
+<text x="580" y="122" fill="#ffffff" font-size="13.5">or stop</text>
+<rect x="735" y="52" width="164" height="92" rx="8" fill="#ffe24a" stroke="#4a4d78" stroke-width="1"/>
+<text x="817" y="84" fill="#17183a" font-weight="700" font-size="16">Your answers</text>
+<text x="817" y="103" fill="#17183a" font-size="13.5">to two or three</text>
+<text x="817" y="122" fill="#17183a" font-size="13.5">questions</text>
+<rect x="735" y="236" width="164" height="92" rx="8" fill="#2b34d6" stroke="#4a4d78" stroke-width="0"/>
+<text x="817" y="268" fill="#ffffff" font-weight="700" font-size="16">Write</text>
+<text x="817" y="287" fill="#ffffff" font-size="13.5">a draft from your</text>
+<text x="817" y="306" fill="#ffffff" font-size="13.5">answers and notes</text>
+<rect x="498" y="236" width="164" height="92" rx="8" fill="#ffffff" stroke="#4a4d78" stroke-width="1"/>
+<text x="580" y="268" fill="#17183a" font-weight="700" font-size="16">Check each claim</text>
+<text x="580" y="287" fill="#17183a" font-size="13.5">against real quotes,</text>
+<text x="580" y="306" fill="#17183a" font-size="13.5">numbers by code</text>
+<rect x="261" y="236" width="164" height="92" rx="8" fill="#ffe24a" stroke="#4a4d78" stroke-width="1"/>
+<text x="343" y="268" fill="#17183a" font-weight="700" font-size="16">You decide</text>
+<text x="343" y="287" fill="#17183a" font-size="13.5">edit, take a checked</text>
+<text x="343" y="306" fill="#17183a" font-size="13.5">version, or approve</text>
+<rect x="24" y="236" width="164" height="92" rx="8" fill="#ffffff" stroke="#4a4d78" stroke-width="1"/>
+<text x="106" y="277.5" fill="#17183a" font-weight="700" font-size="16">Approved text</text>
+<text x="106" y="296.5" fill="#17183a" font-size="13.5">to copy to LinkedIn</text>
+<path d="M188 98H259" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M425 98H496" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M662 98H733" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M817 144V234" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M735 282H664" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M498 282H427" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M261 282H190" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<path d="M580 52V26H343V50" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<text x="461" y="20" fill="#17183a" font-size="13.5">more pages</text>
+<path d="M343 328V354H580V330" fill="none" stroke="#4a4d78" stroke-width="1.6" marker-end="url(#tip)"/>
+<text x="461" y="373" fill="#17183a" font-size="13.5">a changed sentence is checked again</text>
+<g text-anchor="start" font-size="13.5" fill="#17183a">
+<rect x="24" y="157" width="14" height="14" rx="3" fill="#ffe24a" stroke="#4a4d78"/><text x="46" y="169">You</text>
+<rect x="24" y="179" width="14" height="14" rx="3" fill="#2b34d6" stroke="#4a4d78"/><text x="46" y="191">The model chooses or writes</text>
+<rect x="24" y="201" width="14" height="14" rx="3" fill="#ffffff" stroke="#4a4d78"/><text x="46" y="213">Code, or the model under its control</text>
+</g></svg>

@@ -1,1 +1,1 @@
-export const NAME = "Byline"; // a working name
+export const NAME = "Social media agent";
