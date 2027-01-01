@@ -7,7 +7,7 @@ The [design](design.md) says what the product does. This page says in what order
 | 1. Claim test | We know which local model can judge claims, with scores | [Done](plans/01-claim-test.md) |
 | 2. Agent without a screen | One command turns a topic into a checked draft | [Done](plans/02-agent.md), see [the guide](agent.md) |
 | 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | [Done](plans/03-web-app.md), then a [new editor](plans/04-editor.md), see [the guide](web-app.md) |
-| 4. Topics and voice | Today and Your voice work from real sources | Next |
+| 4. Topics and voice | Today and Your voice work from real sources | [In work](plans/05-voice-and-topics.md) |
 | 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
 | 6. Release | Hidden test, demo mode, fresh install | Last |
 
