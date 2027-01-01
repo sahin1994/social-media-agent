@@ -16,19 +16,15 @@ It runs on your own computer with a small open model. No account, no keys, no co
 
 ## Why I built it
 
-A language model can write a post in seconds. Two things go wrong, and both are embarrassing in public: it gets a fact slightly wrong, and it invents an experience for you.
+AI can write a LinkedIn post in seconds, but it makes mistakes you don't want under your name. This app looks for three of them before you post:
 
-While I built this, a draft about a new paper said "That habit led me to build ZizkaDB". That is somebody else's product. The check marked the sentence before it could go anywhere.
+| Mistake | Example | What the app does |
+|---|---|---|
+| **A wrong fact** | The study says 19%, the post says 9% | Compares each claim with its source and shows you the quote |
+| **A made-up experience** | "I tried this last month", but you never did | Marks what the post says about you if you never said it |
+| **A private name** | The post mentions a client | Stops the post if it contains a name from your private list |
 
-So the model never gets the last word:
-
-| The problem | What this app does |
-|---|---|
-| A number or a meaning is slightly wrong | Each claim is compared with the sentence in the source. You see the quote |
-| The quote itself is invented | The model only points to a sentence by its number. Code copies it from the page |
-| "I tried this last month", and you never did | A sentence about you counts only if you said it |
-| A page is blocked, and the tool says "no evidence" | Blocked is shown as blocked, never as "Not found" |
-| A confidential name slips out | Every search and every post is compared with your private list first |
+You decide what to change, and a post is only ready when you approve it.
 
 ## How it works
 
