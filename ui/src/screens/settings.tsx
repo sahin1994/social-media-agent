@@ -1,7 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { call, useStatus } from "../api";
+import { useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
+import { call, type Kind, type Place, useProfile, useStatus } from "../api";
+import { Icon } from "../icons";
 import { Problem, Title } from "../parts";
+import { KINDS, placeName } from "../places";
 import { showTheme, type Theme, theme } from "../theme";
 
 export function SearchSwitch() {
@@ -58,7 +61,7 @@ export function Settings() {
         {status?.search.engines.includes("Tavily") && <p>Tavily is used with your own key, also when this is off.</p>}
         <SearchSwitch />
       </section>
-      <PrivateNames />
+      <Places />
       <Look />
       {status && (
         <section className="card stack">
@@ -70,39 +73,76 @@ export function Settings() {
   );
 }
 
-function PrivateNames() {
-  const client = useQueryClient();
-  const names = useQuery({ queryKey: ["names"], queryFn: () => call<{ names: string[] }>("GET", "/names") });
-  const [text, setText] = useState<string | null>(null);
-  const [said, setSaid] = useState("");
-  const [problem, setProblem] = useState("");
-  const saved = names.data?.names.join("\n") ?? "";
-  useEffect(() => setSaid(""), [text]);
-  const save = async () => {
-    try {
-      const kept = await call<{ names: string[] }>("PUT", "/names", { names: (text ?? "").split("\n") });
-      client.setQueryData(["names"], kept);
-      void client.invalidateQueries({ queryKey: ["post"] });
-      setText(null);
-      setProblem("");
-      setTimeout(() => setSaid("Saved"));
-    } catch (e) {
-      setProblem((e as Error).message);
-    }
+/** Good places to begin with. Others can be typed. */
+const IDEAS: [name: string, place: Place][] = [
+  ["arXiv: AI (cs.AI)", { kind: "papers", where: "cs.AI" }],
+  ["arXiv: language (cs.CL)", { kind: "papers", where: "cs.CL" }],
+  ["arXiv: machine learning (cs.LG)", { kind: "papers", where: "cs.LG" }],
+  ["Hugging Face daily papers", { kind: "papers", where: "daily" }],
+  ["Hugging Face blog", { kind: "news", where: "https://huggingface.co/blog/feed.xml" }],
+  ["GitHub blog", { kind: "news", where: "https://github.blog/feed/" }],
+];
+
+const TYPED: Record<Kind, [name: string, hint: string]> = {
+  news: ["A blog or news site", "https://example.com/blog"],
+  papers: ["A subject on arXiv", "cs.AI"],
+  repo: ["Your repo on GitHub", "owner/name"],
+  folder: ["A folder with your notes", "/Users/you/notes"],
+};
+
+const isSame = (a: Place, b: Place) => a.kind === b.kind && a.where.toLowerCase() === b.where.toLowerCase();
+
+function Places() {
+  const { profile, save, problem, busy } = useProfile();
+  const [kind, setKind] = useState<Kind>("news");
+  const [where, setWhere] = useState("");
+  const { hash } = useLocation();
+  const section = useRef<HTMLElement>(null);
+  const isLoaded = profile !== undefined;
+  useEffect(() => {
+    if (isLoaded && hash === "#places") section.current?.scrollIntoView();
+  }, [isLoaded, hash]);
+  const places = profile?.places ?? [];
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    if (where.trim() && (await save({ places: [...places, { kind, where: where.trim() }] }))) setWhere("");
   };
+  const ideas = IDEAS.filter(([, place]) => !places.some((p) => isSame(p, place)));
   return (
-    <section className="card stack">
-      <h2>Private names</h2>
-      <p>Clients, projects or people you never want to mention. A search or a post with one of these names is stopped. The list stays on this computer, and the model does not see it either.</p>
-      <Problem>{problem || names.error?.message}</Problem>
-      <label className="field">
-        <span>One name on each line</span>
-        <textarea className="input" rows={4} disabled={!names.data} value={text ?? saved} onChange={(e) => setText(e.target.value)} />
-      </label>
-      <div className="row">
-        <button className="button main" disabled={text === null || text === saved} onClick={() => void save()}>Save names</button>
-        <span role="status">{said}</span>
+    <section className="card stack" id="places" ref={section}>
+      <div>
+        <h2>Places it reads for topics</h2>
+        <p>The agent opens these once a day when you look at Today. It asks only for what is new there, and tells them nothing about you or your topics. A folder is read on this computer only.</p>
       </div>
+      <Problem>{problem}</Problem>
+      {places.length > 0 && (
+        <ul className="lines">
+          {places.map((place) => (
+            <li key={place.kind + place.where}>
+              <span>{placeName(place)}<span className="small quiet" style={{ display: "block" }}>{KINDS[place.kind]}</span></span>
+              <button className="icon-button" aria-label={`Remove ${placeName(place)}`} disabled={busy} onClick={() => void save({ places: places.filter((p) => p !== place) })}><Icon name="cross" size={16} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {profile && ideas.length > 0 && (
+        <div className="row">
+          {ideas.map(([name, place]) => (
+            <button key={name} className="button" aria-label={`Add ${name}`} disabled={busy} onClick={() => void save({ places: [...places, place] })}><Icon name="plus" size={15} />{name}</button>
+          ))}
+        </div>
+      )}
+      <form className="place" onSubmit={add}>
+        <label className="field"><span>Kind of place</span>
+          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+            {(Object.keys(TYPED) as Kind[]).map((k) => <option key={k} value={k}>{TYPED[k][0]}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Where it is</span>
+          <input className="input" value={where} placeholder={TYPED[kind][1]} onChange={(e) => setWhere(e.target.value)} />
+        </label>
+        <button className="button" disabled={busy || !where.trim()}>Add</button>
+      </form>
     </section>
   );
 }

@@ -52,10 +52,11 @@ interface NowProps {
   steps: Step[] | undefined;
   onCarryOn: () => void;
   link?: ReactNode;
+  isSearch?: boolean; // for topics, and not for a post
 }
 
 /** What the agent is doing, with pause and stop. Shows nothing while the person has the turn. */
-export function Now({ id, doing, note, steps, onCarryOn, link }: NowProps) {
+export function Now({ id, doing, note, steps, onCarryOn, link, isSearch = false }: NowProps) {
   const now = useClock(doing === "running");
   const [asked, setAsked] = useState("");
   const [problem, setProblem] = useState("");
@@ -69,13 +70,13 @@ export function Now({ id, doing, note, steps, onCarryOn, link }: NowProps) {
     return (
       <section className="now calm" aria-label="Agent">
         <div role="status">
-          <strong>{doing === "done" ? "This post could not be written" : "The agent has stopped"}</strong>
-          <p>{note || "Everything up to here is saved."}</p>
+          <strong>{doing === "stopped" ? "The agent has stopped" : isSearch ? "The search is done" : "This post could not be written"}</strong>
+          <p>{note || (isSearch && doing === "done" ? "What it found is on Today." : "Everything up to here is saved.")}</p>
         </div>
         <div className="row">
           {link}
           {doing === "stopped" && <button className="button" onClick={onCarryOn}>Carry on from here</button>}
-          {doing === "done" && <Link className="button" to="/new">Start a new post</Link>}
+          {doing === "done" && !isSearch && <Link className="button" to="/new">Start a new post</Link>}
         </div>
       </section>
     );

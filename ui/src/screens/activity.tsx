@@ -2,12 +2,14 @@ import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { type FullStep, type Step, useAct, useLive, usePost, usePosts, useStep, useSteps, workOf } from "../api";
 import { Now, Problem, StepIcon, Title } from "../parts";
-import { count, readable, seconds } from "../text";
+import { count, day, readable, seconds } from "../text";
 
 export function Activity() {
   const { id } = useParams();
   const posts = usePosts();
   const go = useNavigate();
+  const run = usePost(id ?? "").data?.run;
+  const isSearch = run?.kind === "topics"; // it is not in the list of posts
   const newest = posts.data?.[0]?.id;
   if (!id && newest) return <Navigate to={`/activity/${newest}`} replace />;
   return (
@@ -19,8 +21,9 @@ export function Activity() {
         </div>
         {posts.data && id && (
           <label className="field" style={{ flex: "0 1 380px", minWidth: 0 }}>
-            <span className="small">Post</span>
+            <span className="small">{isSearch ? "Search" : "Post"}</span>
             <select className="input" value={id} onChange={(e) => void go(`/activity/${e.target.value}`)}>
+              {isSearch && <option value={id}>{run.idea}, {day(run.created)}</option>}
               {posts.data.map((p) => <option key={p.id} value={p.id}>{p.idea.slice(0, 80)}</option>)}
             </select>
           </label>
@@ -56,7 +59,8 @@ function Steps({ id }: { id: string }) {
       <Problem>{problem}</Problem>
       <Now
         id={id} doing={post.doing} note={post.run.note} steps={steps} onCarryOn={() => void act("continue")}
-        link={<Link className="button" to={`/posts/${id}`}>Open the post</Link>}
+        isSearch={post.run.kind === "topics"}
+        link={post.run.kind === "topics" ? <Link className="button" to="/">Open Today</Link> : <Link className="button" to={`/posts/${id}`}>Open the post</Link>}
       />
       <div className="columns" style={{ marginTop: 0 }}>
         <div className="stack">

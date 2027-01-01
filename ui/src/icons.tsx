@@ -1,5 +1,7 @@
 const PATHS = {
   plus: "M12 5v14M5 12h14",
+  today: "M4 6h16M4 10h10M4 14h16M4 18h10",
+  voice: "M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4",
   pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",

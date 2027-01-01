@@ -35,6 +35,7 @@ function Frame({ id }: { id: string }) {
       </div>
     );
   }
+  if (post.run.kind === "topics") return <Navigate to="/" replace />;
   return <Outlet context={{ id, post, steps, live, act, problem: problem || (error?.message ?? ""), gone: error !== null, busy } satisfies Context} />;
 }
 

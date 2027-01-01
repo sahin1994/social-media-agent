@@ -4,7 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { Claim, Draft, Post } from "./api";
+import type { Claim, Draft, Post, Profile, Today, Topic } from "./api";
 import { App } from "./app";
 import { keepTyping } from "./editor/typing";
 
@@ -32,6 +32,27 @@ export const post = (more: Partial<Post> = {}): Post => ({
   sources: [{ id: "s1", title: "A study", url: "https://example.com", own: false }], blocked: [], post: draft(), suggestion: null, ...more,
 });
 
+export const profile = (more: Partial<Profile> = {}): Profile => ({
+  topics: ["AI agents"], rules: ["No hashtags"], never_mention: ["Acme"],
+  posts: [{ text: "Tests are not enough.\n\nI learned it twice.", day: "2026-03-04", voice: true }],
+  places: [{ kind: "news", where: "https://news.example.com/feed" }], ...more,
+});
+
+export const topic = (more: Partial<Topic> = {}): Topic => ({
+  id: 1, kind: "papers", title: "Agents repeat fixes again", url: "https://example.com/paper", text: "A study.", at: null,
+  place: "arXiv cs.AI", fits: "AI agents", question: "Where did you see this?", close_to: "Agents forget what failed.",
+  state: "new", shown: 1, post: null, ...more,
+});
+
+export const today = (more: Partial<Today> = {}): Today => ({
+  needs: "", stale: false, earlier: [], counts: { shown: 2, written: 0, turned_down: 0 },
+  search: { id: "9", created: 1, doing: "done", note: "", places: [
+    { kind: "papers", where: "cs.AI", found: 30, problem: "" },
+    { kind: "news", where: "https://gone.example.com/feed", found: null, problem: "The site was too slow" },
+  ] },
+  topics: [topic(), topic({ id: 2, kind: "news", title: "A benchmark leaked", close_to: "" })], ...more,
+});
+
 /** What the app answers, and what it was sent. */
 export const app = {
   now: post(),
@@ -55,7 +76,9 @@ beforeEach(() => {
     const [status, data] = app.answer(path, body) ?? [200,
       path === "/status" ? { model: { name: "m", problem: "", tested: true }, search: { on: true, busy: false, problem: "", engines: ["Google", "Yahoo"] }, memory_gb: 48, max_chars: 1300, folder: "/x" }
         : path === "/posts" ? [{ ...app.now.run, doing: app.now.doing }]
-        : path === "/names" ? { names: ["Acme"] }
+        : path === "/profile" ? profile()
+        : path === "/today" || (init.method === "PUT" && path.startsWith("/topics")) ? today()
+        : path === "/repeats" ? []
         : path.endsWith("/steps") ? []
         : app.now];
     return { ok: status === 200, status, json: async () => data };

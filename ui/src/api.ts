@@ -11,6 +11,66 @@ export interface Run {
   idea: string;
   state: string;
   note: string;
+  kind?: "post" | "topics"; // a search for topics is a run too, with steps to look at
+}
+
+export type Kind = "news" | "papers" | "repo" | "folder";
+
+export interface Place {
+  kind: Kind;
+  where: string;
+}
+
+export interface OldPost {
+  text: string;
+  day: string; // as 2026-05-31, or empty
+  voice: boolean;
+}
+
+/** What the person told the agent about themselves. */
+export interface Profile {
+  topics: string[];
+  rules: string[];
+  posts: OldPost[];
+  places: Place[];
+  never_mention: string[];
+}
+
+export interface Topic {
+  id: number;
+  kind: Kind;
+  title: string;
+  url: string;
+  text: string;
+  at: number | null;
+  place: string;
+  fits: string;
+  question: string;
+  close_to: string;
+  state: "new" | "written" | "turned down";
+  shown: number;
+  post: string | null;
+}
+
+export interface Today {
+  needs: "" | "topics" | "places";
+  stale: boolean; // no search was made today
+  search: {
+    id: string;
+    created: number;
+    doing: Doing;
+    note: string;
+    places: (Place & { found: number | null; problem: string })[];
+  } | null;
+  topics: Topic[];
+  earlier: Topic[];
+  counts: { shown: number; written: number; turned_down: number };
+}
+
+export interface Repeat {
+  text: string;
+  day: string;
+  post: string | null;
 }
 
 export interface Quote {
@@ -196,6 +256,31 @@ export const useStatus = () =>
     refetchInterval: (q) => (q.state.data?.search.busy ? 1500 : false),
   });
 
+export const useToday = () => useQuery({ queryKey: ["today"], queryFn: get<Today>("/today") });
+
+/** The profile, and a way to change only a part of it. */
+export function useProfile() {
+  const client = useQueryClient();
+  const { data: profile, error } = useQuery({ queryKey: ["profile"], queryFn: get<Profile>("/profile") });
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(changes: Partial<Profile>): Promise<boolean> {
+    setBusy(true);
+    try {
+      client.setQueryData(["profile"], await call<Profile>("PUT", "/profile", changes));
+      for (const key of ["today", "post", "repeats"]) void client.invalidateQueries({ queryKey: [key] });
+      setProblem("");
+      return true;
+    } catch (e) {
+      setProblem((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { profile, save, problem: problem || (error?.message ?? ""), busy };
+}
+
 /** Follows a run while the agent works. Gives the text the model is writing now.
  * `work` names what it works on, so that something new is followed from its beginning. */
 export function useLive(id: string, work: string): string {
@@ -206,7 +291,7 @@ export function useLive(id: string, work: string): string {
     const events = new EventSource(`/api/posts/${id}/live`);
     const refresh = () => {
       for (const key of ["post", "steps"]) void client.invalidateQueries({ queryKey: [key, id] });
-      void client.invalidateQueries({ queryKey: ["posts"] });
+      for (const key of ["posts", "today"]) void client.invalidateQueries({ queryKey: [key] });
     };
     let change = "";
     events.onmessage = (event) => {

@@ -49,7 +49,7 @@ it("never shows text from a source as page code, and never links to a script", a
 
 it("asks before it deletes a post", async () => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-  const user = open("/");
+  const user = open("/posts");
   await user.click(await screen.findByRole("button", { name: 'Delete "Agents repeat fixes"' }));
   expect(app.sent).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Delete it" }));
@@ -59,7 +59,7 @@ it("asks before it deletes a post", async () => {
 it("goes from one screen to the next", async () => {
   const user = open("/");
   await user.click(await screen.findByRole("link", { name: "Settings" }));
-  expect(await screen.findByRole("heading", { name: "Private names" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Web search" })).toBeTruthy();
 });
 
 it("says what happened when a screen breaks, instead of showing nothing", async () => {

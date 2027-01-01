@@ -14,6 +14,8 @@ import { Publish } from "./screens/publish";
 import { Questions } from "./screens/questions";
 import { Research } from "./screens/research";
 import { Settings } from "./screens/settings";
+import { TodayScreen } from "./screens/today";
+import { Voice } from "./screens/voice";
 
 export function App() {
   const { pathname } = useLocation();
@@ -33,12 +35,14 @@ export function App() {
           <Link className="button sun" to="/new"><Icon name="plus" />New post</Link>
         </div>
         <ul>
+          <li><NavLink to="/" end><Icon name="today" />Today</NavLink></li>
           <li>
-            <Link to="/" aria-current={pathname === "/" || pathname.startsWith("/posts") ? "page" : undefined}>
+            <Link to="/posts" aria-current={pathname.startsWith("/posts") ? "page" : undefined}>
               <Icon name="pen" />Posts
               {yourTurn && yourTurn.length > 0 && <b>{yourTurn.length}<span className="hidden"> waiting for you</span></b>}
             </Link>
           </li>
+          <li><NavLink to="/voice"><Icon name="voice" />Your voice</NavLink></li>
           <li><NavLink to="/activity"><Icon name="activity" />Agent activity</NavLink></li>
           <li><NavLink to="/settings"><Icon name="settings" />Settings</NavLink></li>
         </ul>
@@ -50,7 +54,9 @@ export function App() {
       <main id="main" tabIndex={-1}>
         <Guard key={pathname}>
         <Routes>
-          <Route index element={<Posts />} />
+          <Route index element={<TodayScreen />} />
+          <Route path="posts" element={<Posts />} />
+          <Route path="voice" element={<Voice />} />
           <Route path="new" element={<NewPost />} />
           <Route path="posts/:id" element={<PostFrame />}>
             <Route index element={<ToRightScreen />} />
@@ -61,7 +67,7 @@ export function App() {
           </Route>
           <Route path="activity/:id?" element={<Activity />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="*" element={<div className="width"><Title>There is no such page</Title><p className="lead"><Link to="/">Go to your posts</Link></p></div>} />
+          <Route path="*" element={<div className="width"><Title>There is no such page</Title><p className="lead"><Link to="/">Go to Today</Link></p></div>} />
         </Routes>
         </Guard>
       </main>
