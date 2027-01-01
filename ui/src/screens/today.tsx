@@ -66,7 +66,9 @@ export function TodayScreen() {
       {data && (
         <div className="columns">
           <div className="stack">
-            {data.needs ? <Needs what={data.needs} /> : <Topics data={data} {...acts} />}
+            {data.needs ? <Needs what={data.needs} />
+              : !data.search && problem && !busy ? <div><button className="button" onClick={() => void change("POST", "/today", { again: true })}>Look again</button></div>
+                : <Topics data={data} {...acts} />}
             {data.earlier.length > 0 && (
               <details className="card">
                 <summary>Earlier topics you did not use, {data.earlier.length}</summary>
@@ -249,6 +251,7 @@ function Search({ search, kept, busy, onAgain }: { search: NonNullable<Today["se
       <div>
         <h2>{when === "today" ? "Today's search" : `Last search, ${when}`}</h2>
         <p>Looked at {count(found, "new thing")} from {count(search.places.length - wrong.length, "place")} and kept {kept}.</p>
+        {kept > 0 && search.note && <p className="small">{search.note}</p>}
       </div>
       {wrong.length > 0 && (
         <div>

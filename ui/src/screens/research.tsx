@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { StepIcon, Title } from "../parts";
-import { count, firstLine, site } from "../text";
+import { count, nameOf, site } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
 export function Research() {
@@ -13,9 +13,9 @@ export function Research() {
       </PostHeader>
       <div className="width stack">
         <div>
-          <Title>{firstLine(post.run.idea)}</Title>
+          <Title>{nameOf(post.run)}</Title>
           <p className="lead">The agent looks for sources and reads them in full before it asks you anything.</p>
-          {firstLine(post.run.idea) !== post.run.idea && (
+          {post.run.idea && nameOf(post.run) !== post.run.idea && (
             <details>
               <summary>Your whole idea</summary>
               <div className="box said" style={{ whiteSpace: "pre-line" }}>{post.run.idea}</div>

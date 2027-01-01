@@ -181,7 +181,7 @@ def test_an_answer_that_goes_round_in_circles_ends_early():
     m, sent = ollama("\n".join(map(json.dumps, pieces)).encode(), '{"word": "yes"}')
     m.on_call = (calls := []).append
     assert m.ask("Hello", Word).word == "yes"
-    assert len(calls[0].answer) < 10 * len(line)
+    assert len(calls[0].answer) < 20 * len(line)
     assert "repeated itself" in calls[0].error
     assert sent[1]["options"]["temperature"] > 0
 
@@ -199,3 +199,14 @@ def test_only_drafts_are_kept_from_repeating_words():
     m.ask("Hello", Word)
     assert sent[0]["options"]["repeat_penalty"] > 1
     assert "repeat_penalty" not in sent[1]["options"]
+
+
+def test_three_versions_of_a_long_sentence_are_no_circle():
+    same = "the team keeps every transcript and reads the ten best runs by hand, " * 4
+    versions = [f"{start}, {same}" for start in ("Today", "Since May", "Here")]
+    text = json.dumps({"questions": versions})
+    pieces = [{"message": {"content": text[i : i + 9]}} for i in range(0, len(text), 9)]
+    lines = [*pieces, {"message": {"content": ""}, "done": True}]
+    m, sent = ollama("\n".join(map(json.dumps, lines)).encode())
+    assert m.ask("Hello", Questions).questions == versions
+    assert len(sent) == 1

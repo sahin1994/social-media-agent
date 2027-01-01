@@ -63,16 +63,17 @@ def overview(agent: Agent) -> dict[str, Any]:
 
 
 def start(agent: Agent, topic_id: int, idea: str = "") -> str:
-    """Make a post from a topic. A second click gives the same post."""
+    """Make a post from a topic. A second click gives the same post, and other words a new one."""
     store = agent.store
     with store.hold(_ONE_AT_A_TIME):
         saved = store.topic(topic_id)
-        if saved.post_id:
+        idea = idea.strip()
+        if saved.post_id and idea in ("", store.run(saved.post_id).idea):
             return saved.post_id
         topic, url = saved.topic, saved.topic["url"]
         if topic["kind"] == "folder":
             # Only the person knows which words of a note are theirs, and can be used
-            if not idea.strip():
+            if not idea:
                 raise ReplyError("Write the idea in your own words. A note is not used as it is")
             run_id = agent.new(idea)
         elif topic["kind"] == "repo":

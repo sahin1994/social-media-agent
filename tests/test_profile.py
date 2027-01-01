@@ -166,3 +166,47 @@ def test_a_change_keeps_what_another_window_just_saved(tmp_path):
         list(pool.map(save, range(12)))
     profile = load_profile(file)
     assert (profile.never_mention, len(profile.topics)) == (names, 1)
+
+
+def test_a_profile_from_before_the_old_posts_still_opens(tmp_path):
+    file = tmp_path / "profile.json"
+    samples = ["One", "Two", "Three", "Four" * 3000]
+    rules = [f"Rule {i}" for i in range(25)]
+    file.write_text(json.dumps({"rules": rules, "samples": samples, "never_mention": ["Acme"]}))
+    profile = load_profile(file)
+    assert profile.never_mention == ["Acme"]
+    assert [p.text for p in profile.posts] == samples
+    assert profile.samples == samples[:3]
+    # Too long a list can be made shorter, and everything else can still be changed
+    assert change_profile(file, {"topics": ["AI agents"], "rules": rules[1:]}).topics
+    with pytest.raises(WrongProfile, match="20"):
+        change_profile(file, {"rules": rules})
+    assert "samples" not in json.loads(file.read_text())
+
+
+def test_two_windows_both_keep_their_change(tmp_path):
+    file = tmp_path / "profile.json"
+    posts = [{"text": "One", "voice": True}, {"text": "Two"}]
+    was = {"never_mention": ["Acme", "Old"], "posts": posts}
+    change_profile(file, was)
+    change_profile(file, {"never_mention": ["Acme", "Beta"]}, was)
+    change_profile(file, {"posts": [posts[0], {"text": "Two", "voice": True}]}, was)
+    # This window does not know of the changes above
+    new = [{"text": "Three"}, {"text": "One"}, posts[1]]
+    profile = change_profile(file, {"never_mention": ["Acme", "Old", "Gamma"], "posts": new}, was)
+    assert profile.never_mention == ["Acme", "Gamma", "Beta"]
+    assert [(p.text, p.voice) for p in profile.posts] == [
+        ("Three", False), ("One", False), ("Two", True),
+    ]  # fmt: skip
+
+
+def test_two_spellings_of_a_private_name_are_both_kept():
+    # Capitals show where a word begins, so the second one also finds "Acme Corp"
+    names = Profile(never_mention=["acmecorp", "AcmeCorp", "AcmeCorp "]).never_mention
+    assert names == ["acmecorp", "AcmeCorp"]
+    assert find_names("Acme Corp", names) == ["AcmeCorp"]
+
+
+def test_the_folder_of_an_unknown_person_is_refused():
+    with pytest.raises(ValueError, match="whole path"):
+        Place(kind="folder", where="~nobody-has-this-name/notes")

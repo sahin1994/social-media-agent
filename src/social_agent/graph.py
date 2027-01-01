@@ -16,7 +16,7 @@ The model only chooses its own actions in "decide". Everything else has a fixed 
 import hashlib
 import sqlite3
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from secrets import token_hex
@@ -300,7 +300,7 @@ class Agent:
             return "failed", "None of your places could be read"
         why = "Only what fits your topics is shown, and nothing twice"
         with self._step(state, "Compare with your topics", "plain code", why) as step:
-            matches = best_matches(items, self.profile, self._seen_topics())
+            matches = best_matches(items, self.profile, self._seen_topics(items))
             step.output = {
                 "new": len(items), "kept": [[m.item.title, m.fits, m.item.place] for m in matches]
             }  # fmt: skip
@@ -328,17 +328,25 @@ class Agent:
             except SourceBlocked as e:
                 step.output = {"found": [], "problem": e.reason}
                 return None
+            except _Halted:
+                raise
+            except Exception:  # one strange place must not end the search
+                step.output = {"found": [], "problem": "This place could not be read"}
+                return None
             step.output = {"found": [i.title for i in items], "problem": ""}
         return items
 
-    def _seen_topics(self) -> set[str]:
-        """A repo or a note can come back after a week, because it may have changed."""
+    def _seen_topics(self, items: Iterable[Item]) -> set[str]:
+        """A repo or a note can come back after a week, if it changed since it was shown."""
         week = time.time() - 7 * 24 * 3600
-        lasting = ("news", "papers")
+        shown: dict[str, float] = {}
+        for t in self.store.topics():
+            shown[t.topic["url"]] = max(t.shown, shown.get(t.topic["url"], 0))
         return {
-            t.topic["url"]
-            for t in self.store.topics()
-            if t.topic["kind"] in lasting or t.shown > week
+            i.url
+            for i in items
+            if (at := shown.get(i.url))
+            and (i.kind in ("news", "papers") or at > week or (i.at is not None and i.at <= at))
         }
 
     def old_posts(self) -> list[OldPost]:

@@ -1,4 +1,6 @@
 /** Small helpers for text. No screen code here. */
+import type { Run } from "./api";
+
 /** The model answers in JSON. This shows only its words, also when the answer is not finished. */
 export function readable(json: string): string {
   const words: string[] = [];
@@ -60,5 +62,8 @@ export function firstLine(text: string, most = 140): string {
   const line = text.trimStart().split("\n")[0]!;
   return line.length <= most ? line : `${line.slice(0, most).replace(/\s+\S*$/, "")} ...`;
 }
+
+/** A post from a link alone has no idea until its page was read. */
+export const nameOf = (run: Run): string => firstLine(run.idea || run.links?.[0] || run.own_links?.[0] || "A post without a title");
 
 export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

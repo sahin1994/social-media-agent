@@ -9,6 +9,7 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
+from social_agent.feeds import plain_text
 from social_agent.places import read_place
 from social_agent.profile import Place
 from social_agent.web import SourceBlocked, open_client
@@ -192,3 +193,29 @@ def test_reads_the_notes_of_a_folder_and_nothing_else(tmp_path):
 def test_a_folder_that_is_gone_is_named(tmp_path):
     with pytest.raises(SourceBlocked, match="not there"):
         read(Place(kind="folder", where=str(tmp_path / "gone")), {})
+
+
+@pytest.mark.parametrize("text", ["<a", "<!--", "</p", "<p <"])
+def test_a_feed_of_broken_signs_takes_no_time(text):
+    started = time.monotonic()
+    plain_text(text * 100_000)
+    assert time.monotonic() - started < 2
+
+
+def test_signs_with_a_name_do_not_cut_a_title():
+    item = "<item><title>Caf&eacute;&nbsp;agents &amp; tools</title><link>/x</link></item>"
+    [found] = read(NEWS, {NEWS.where: f"<rss><channel>{item}</channel></rss>"})
+    assert found.title == "Caf\u00e9 agents & tools"
+
+
+def test_a_folder_that_may_not_be_read_is_no_empty_folder(tmp_path):
+    (tmp_path / "a.md").write_text("# A note")
+    try:
+        tmp_path.chmod(0o000)
+        with pytest.raises(SourceBlocked, match="may not be read"):
+            read(Place(kind="folder", where=str(tmp_path)), {})
+        tmp_path.chmod(0o444)  # the names can be read, and the files cannot
+        with pytest.raises(SourceBlocked, match="may not be read"):
+            read(Place(kind="folder", where=str(tmp_path)), {})
+    finally:
+        tmp_path.chmod(0o700)

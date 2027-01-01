@@ -161,10 +161,14 @@ def _repo(place: Place, get: Get, now: float) -> list[Item]:
 
 def _folder(place: Place, now: float) -> list[Item]:
     top = Path(place.where)
-    if not top.is_dir():
-        raise SourceBlocked("The folder is not there")
+    try:
+        os.scandir(top).close()  # os.walk would say nothing
+    except PermissionError as e:
+        raise SourceBlocked("The folder may not be read") from e
+    except OSError as e:
+        raise SourceBlocked("The folder is not there") from e
     found: list[tuple[float, Path]] = []
-    looked = 0
+    looked = refused = 0
     # Links are not followed, so nothing outside the folder is read
     for folder, folders, files in os.walk(top):
         folders[:] = [f for f in folders if not f.startswith(".") and f != "node_modules"]
@@ -173,10 +177,16 @@ def _folder(place: Place, now: float) -> list[Item]:
             path = Path(folder, name)
             if name.startswith(".") or path.suffix.lower() not in (".md", ".txt"):
                 continue
-            if not path.is_symlink() and (at := path.stat().st_mtime) > now - MAX_DAYS * DAY:
-                found.append((at, path))
+            try:
+                at = path.lstat().st_mtime
+                if not path.is_symlink() and at > now - MAX_DAYS * DAY:
+                    found.append((at, path))
+            except OSError:  # gone in the meantime, or not for us
+                refused += 1
         if looked > MAX_FILES:
             break
+    if refused and not found:
+        raise SourceBlocked("The files in this folder may not be read")
     notes = (_note(path, at, top.name) for at, path in sorted(found, reverse=True)[:MAX_NOTES])
     return [note for note in notes if note]
 

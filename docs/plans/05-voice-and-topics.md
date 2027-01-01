@@ -129,7 +129,7 @@ Each line gets a test in the task that owns the code.
 
 - [x] 10 pairs of drafts for the blind comparison, ready for the maintainer
 - [x] 20 drafts with skipped answers and the voice switched on: no invented experience
-- [ ] One independent review, one round of fixes, docs
+- [x] One independent review, one round of fixes, docs
 
 ## Decided while building
 
@@ -139,3 +139,22 @@ Each line gets a test in the task that owns the code.
 - **Turning a topic down can be undone.**
 - **A note needs the person's own words.** It opens as an idea to edit and is never used as it is.
 - **A post about the person's own repo does not search the web.** The model only searched for the name of the repo, found unrelated pages and lost a minute or more.
+
+## What the review found
+
+Fixed, each with a test that failed before:
+
+- A profile saved by the version before did not open, and the whole app stopped with it.
+- Two windows lost each other's change to the same list, also in the private names.
+- "AcmeCorp" was dropped as a double of "acmecorp", although only the first one also finds "Acme Corp".
+- A broken feed could stop the whole app, because cleaning its text took so long.
+- A folder that may not be read looked like an empty one, or ended the search for all places.
+- Smaller: new words for a topic were thrown away when it had a post already, three versions of a long sentence were taken for a circle, a repo came back without changes, a title with `&eacute;` was cut, and two screens did not say what had happened.
+
+Known and left:
+
+- After a pause, the places of a search are counted twice.
+- "Not for me" on an earlier topic cannot be taken back.
+- After "Not for me", the keyboard starts again at the top of the page.
+- A topic without a normal word, such as "C++" or "R", never matches anything.
+- The address of a feed that a page names is not compared with the private names.

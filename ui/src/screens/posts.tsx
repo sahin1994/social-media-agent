@@ -5,7 +5,7 @@ import { call, type Doing, type Run, usePosts, useStatus } from "../api";
 import { Icon } from "../icons";
 import { keepTyping } from "../editor/typing";
 import { Confirm, Problem, Title } from "../parts";
-import { day, firstLine } from "../text";
+import { day, nameOf } from "../text";
 
 function Tag({ run }: { run: Run & { doing: Doing } }) {
   if (run.state === "published") return <span className="tag supported">Published</span>;
@@ -56,17 +56,17 @@ export function Posts() {
           {posts.data.map((run) => (
             <li key={run.id}>
               <Link to={`/posts/${run.id}`}>
-                <strong>{firstLine(run.idea)}</strong>
+                <strong>{nameOf(run)}</strong>
                 <span className="row small quiet"><Tag run={run} />{day(run.created)}</span>
               </Link>
-              <button className="icon-button" aria-label={`Delete "${firstLine(run.idea)}"`} onClick={() => setLeaving(run)}><Icon name="bin" /></button>
+              <button className="icon-button" aria-label={`Delete "${nameOf(run)}"`} onClick={() => setLeaving(run)}><Icon name="bin" /></button>
             </li>
           ))}
         </ul>
       )}
       {leaving && (
         <Confirm
-          text={<>Delete <b>{firstLine(leaving.idea)}</b> with its draft, sources and all records of the agent? This cannot be undone.</>}
+          text={<>Delete <b>{nameOf(leaving)}</b> with its draft, sources and all records of the agent? This cannot be undone.</>}
           yes="Delete it" onYes={() => void remove(leaving)} onClose={() => setLeaving(null)}
         />
       )}

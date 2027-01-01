@@ -1,6 +1,7 @@
 """What the person told the agent about themselves, and the names that must stay private."""
 
 import json
+import os
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -66,10 +67,7 @@ class OldPost(BaseModel):
     def _clean(cls, text: str) -> str:
         text = _BOLD.sub(lambda m: unicodedata.normalize("NFKC", m[0]), _UNSEEN.sub("", text))
         text = "\n".join(line.strip() for line in text.splitlines())
-        text = re.sub(r"\n{3,}", "\n\n", text).strip()
-        if len(text) > MAX_POST:
-            raise ValueError(f"A post can have at most {MAX_POST:,} characters")
-        return text
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
 
     @field_validator("day")
     @classmethod
@@ -101,7 +99,7 @@ class Place(BaseModel):
                     raise ValueError("Write a repo like this: owner/name")
                 self.where = f"{found[1]}/{name}"
             case "folder":
-                folder = Path(where).expanduser()
+                folder = Path(os.path.expanduser(where))  # leaves an unknown ~name as it is
                 if not where or not folder.is_absolute():
                     raise ValueError("Write the whole path of the folder")
                 self.where = str(folder)
@@ -139,7 +137,13 @@ class Profile(BaseModel):
     places: list[Place] = []
     never_mention: list[str] = []
 
-    @field_validator("topics", "rules", "never_mention")
+    @field_validator("never_mention")
+    @classmethod
+    def _each_spelling_once(cls, names: list[str]) -> list[str]:
+        """Capitals count: "AcmeCorp" also finds "Acme Corp", and "acmecorp" does not."""
+        return list(dict.fromkeys(filter(None, (" ".join(x.split()) for x in names))))
+
+    @field_validator("topics", "rules")
     @classmethod
     def _each_once(cls, lines: list[str]) -> list[str]:
         once: dict[str, str] = {}
@@ -162,20 +166,6 @@ class Profile(BaseModel):
     def _each_place_once(cls, places: list[Place]) -> list[Place]:
         return list({(p.kind, p.where.lower()): p for p in reversed(places)}.values())[::-1]
 
-    @model_validator(mode="after")
-    def _not_too_much(self) -> Self:
-        for name, longest in MAX_LINE.items():
-            if any(len(line) > longest for line in getattr(self, name)):
-                raise ValueError(f"Use at most {longest} characters in one line")
-        for name in ("topics", "rules", "places"):
-            if len(getattr(self, name)) > MAX_LINES:
-                raise ValueError(f"At most {MAX_LINES} {name} can be saved")
-        if len(self.posts) > MAX_POSTS:
-            raise ValueError(f"At most {MAX_POSTS} old posts can be saved")
-        if len(self.samples) > MAX_VOICE:
-            raise ValueError(f"Choose at most {MAX_VOICE} posts to sound like")
-        return self
-
     @property
     def samples(self) -> list[str]:
         """The posts that show how the person sounds."""
@@ -186,28 +176,91 @@ def load_profile(path: Path) -> Profile:
     if not path.exists():
         return Profile()
     try:
-        return Profile.model_validate_json(path.read_text(encoding="utf-8"))
+        return Profile.model_validate(_with_old_posts(json.loads(path.read_text("utf-8"))))
     except (OSError, ValueError, ValidationError) as e:
         raise ProfileError(f"{path} could not be read: {e}") from e
+
+
+def _with_old_posts(saved: Any) -> Any:
+    """Before there were old posts, a profile had "samples": texts to sound like."""
+    if not isinstance(saved, dict) or not isinstance(samples := saved.get("samples"), list):
+        return saved
+    posts = [{"text": text, "voice": i < MAX_VOICE} for i, text in enumerate(samples)]
+    rest = {name: value for name, value in saved.items() if name != "samples"}
+    return {**rest, "posts": [*rest.get("posts", []), *posts]}
 
 
 _changing = Lock()
 
 
-def change_profile(path: Path, changes: dict[str, Any]) -> Profile:
-    """Change only what is named. What another window saved meanwhile stays."""
+def change_profile(
+    path: Path, changes: dict[str, Any], was: dict[str, Any] | None = None
+) -> Profile:
+    """Change only what is named. `was` is what the window showed before the change: with it,
+    what another window saved in the same list meanwhile stays."""
     with _changing:
         old = load_profile(path)
         try:
             new = Profile.model_validate({**old.model_dump(), **changes})
+            before = Profile.model_validate({**old.model_dump(), **(was or {})})
         except ValidationError as e:
             raise WrongProfile(_first_problem(e)) from e
+        for name in changes.keys() & (was or {}).keys():
+            setattr(new, name, _both(*(getattr(p, name) for p in (before, old, new))))
+        _check_size(new, old)
         for place in new.places:  # a folder that went away later is only a note in the search
             is_new = place not in old.places
             if is_new and place.kind == "folder" and not Path(place.where).is_dir():
                 raise WrongProfile(f"There is no such folder: {place.where}")
         save_profile(path, new)
         return new
+
+
+def _both[T](was: list[T], now: list[T], new: list[T]) -> list[T]:
+    """The list `new` of this window, with what another window changed from `was` to `now`."""
+
+    def by_name(entries: list[T]) -> dict[Any, T]:
+        return {_name(entry): entry for entry in entries}
+
+    before, there = by_name(was), by_name(now)
+    both = {}
+    for name, entry in by_name(new).items():
+        if name not in before or entry != before[name]:
+            both[name] = entry  # this window added or changed it
+        elif name in there:
+            both[name] = there[name]
+    added = {name: e for name, e in there.items() if name not in before and name not in both}
+    return [*both.values(), *added.values()]
+
+
+def _name(entry: Any) -> Any:
+    match entry:
+        case OldPost():
+            return entry.text
+        case Place():
+            return entry.kind, entry.where.lower()
+    return entry
+
+
+def _check_size(new: Profile, old: Profile) -> None:
+    """Only for what is saved now: a file with more in it must still open, and can get smaller."""
+    for name, longest in MAX_LINE.items():
+        added = set(getattr(new, name)) - set(getattr(old, name))
+        if any(len(line) > longest for line in added):
+            raise WrongProfile(f"Use at most {longest} characters in one line")
+    known = {p.text for p in old.posts}
+    if any(len(p.text) > MAX_POST and p.text not in known for p in new.posts):
+        raise WrongProfile(f"A post can have at most {MAX_POST:,} characters")
+    limits = {
+        "topics": (MAX_LINES, f"At most {MAX_LINES} topics can be saved"),
+        "rules": (MAX_LINES, f"At most {MAX_LINES} rules can be saved"),
+        "places": (MAX_LINES, f"At most {MAX_LINES} places can be saved"),
+        "posts": (MAX_POSTS, f"At most {MAX_POSTS} old posts can be saved"),
+        "samples": (MAX_VOICE, f"Choose at most {MAX_VOICE} posts to sound like"),
+    }
+    for name, (most, problem) in limits.items():
+        if len(getattr(new, name)) > max(most, len(getattr(old, name))):
+            raise WrongProfile(problem)
 
 
 def _first_problem(error: ValidationError) -> str:

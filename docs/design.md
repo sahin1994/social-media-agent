@@ -134,7 +134,7 @@ Real runs will be slower than the prototype shows. Expect a few minutes for a dr
 - Sources the person picks: news feeds, arXiv subjects, public GitHub repos, and folders on the computer. Folders are read only.
 - Runs when the person opens Today, at most once a day, or on request. Overnight runs come with the version 2 calendar.
 - Code removes repeats and picks the 25 most relevant items by matching words with the profile. The model scores only those.
-- Shows up to 5 topics, at most 2 from one kind of source, each with a reason tied to the person's work.
+- Shows up to 5 topics, with the kinds of sources taking turns, each with a reason tied to the person's work.
 - Topic summaries are leads only. A post is always based on the full source.
 
 Horizon was useful as inspiration, but it is not used. It took 7.5 minutes for 68 items, and its summaries had small errors.

@@ -182,8 +182,9 @@ def create_app(kit: Kit, port: int, screens: Path = SCREENS) -> FastAPI:
 
     @app.put("/api/profile")
     def change(changes: dict[str, Any]) -> Profile:
-        """Only the parts that are named are changed."""
-        new = change_profile(profile_file, changes)
+        """Only the parts that are named are changed. `was` is what the window showed before."""
+        was = changes.pop("was", None)
+        new = change_profile(profile_file, changes, was if isinstance(was, dict) else None)
         kit.search.private_names = new.never_mention
         worker.use(new)
         return new

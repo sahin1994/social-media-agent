@@ -11,10 +11,11 @@ from test_app import HOME, Kit, settled
 from test_graph import Brain
 
 from social_agent import app as app_module
-from social_agent import cli, today
+from social_agent import cli, graph, today
 from social_agent.app import create_app
 from social_agent.graph import Agent, Stopped
 from social_agent.model import ModelUnavailable
+from social_agent.places import Item
 from social_agent.profile import OldPost, Place, Profile, save_profile
 from social_agent.review import ReplyError
 from social_agent.search import Search
@@ -310,3 +311,42 @@ def test_the_commands(build, tmp_path, monkeypatch, capsys):
     assert "social-agent continue" in capsys.readouterr().out
     assert cli.main(["new"]) == 1
     assert "idea" in capsys.readouterr().err
+
+
+def test_new_words_for_a_topic_are_never_thrown_away(build):
+    agent = build()
+    search(agent)
+    topic = shown(agent)["topics"][0]["id"]
+    first = today.start(agent, topic, "First idea")
+    assert today.start(agent, topic, "First idea ") == today.start(agent, topic) == first
+    second = today.start(agent, topic, "A better idea")
+    assert agent.store.run(second).idea == "A better idea"
+    assert agent.store.run(first).idea == "First idea"
+
+
+def test_a_repo_without_changes_does_not_come_back(build, monkeypatch):
+    agent = build(profile=Profile(topics=["x"], places=[Place(kind="repo", where="me/judge")]))
+    search(agent)
+    [old] = [Item.model_validate(t.topic, extra="ignore") for t in agent.store.topics()]
+    later = time.time() + 8 * today.DAY
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert agent._seen_topics([old]) == {REPO}
+    assert agent._seen_topics([old.model_copy(update={"at": later - today.DAY})]) == set()
+
+
+def test_one_place_with_a_strange_error_does_not_stop_the_others(build, monkeypatch):
+    places = [Place(kind="news", where=GONE), Place(kind="news", where=FEED)]
+    agent, real = build(profile=Profile(topics=["agents"], places=places)), graph.read_place
+
+    def read(place, *rest):
+        if place.where == GONE:
+            raise PermissionError("not for you")
+        return real(place, *rest)
+
+    monkeypatch.setattr(graph, "read_place", read)
+    search(agent)
+    seen = shown(agent)
+    assert seen["topics"]
+    assert [p["problem"] for p in seen["search"]["places"] if p["where"] == GONE] == [
+        "This place could not be read"
+    ]

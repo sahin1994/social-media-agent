@@ -4,11 +4,15 @@ import re
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
+from html.entities import html5
 
 from lxml import etree
 
-_BLOCK = re.compile(r"</?(?:p|br|div|li|ul|ol|h\d|tr|td|pre|blockquote)\b[^>]*>", re.IGNORECASE)
-_TAG = re.compile(r"</?[a-zA-Z][^>]*>|<!--.*?-->", re.DOTALL)
+_BLOCK = re.compile(r"</?(?:p|br|div|li|ul|ol|h\d|tr|td|pre|blockquote)\b[^<>]*>", re.IGNORECASE)
+# Each of them stops at the next "<", so that a broken text takes no longer than a good one
+_TAG = re.compile(r"</?[a-zA-Z][^<>]*>|<!--(?:(?!<!--|-->).)*-->", re.DOTALL)
+# XML does not know &nbsp; or &eacute;. After one of them the parser loses other signs too
+_NAMED = re.compile(rb"&(?!(?:amp|lt|gt|quot|apos);)([a-zA-Z][a-zA-Z0-9]{1,31});")
 
 
 def entries_of(content: bytes) -> list[etree._Element] | None:
@@ -18,7 +22,7 @@ def entries_of(content: bytes) -> list[etree._Element] | None:
         recover=True, resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
     )
     try:
-        top = etree.fromstring(content.strip(), parser)
+        top = etree.fromstring(_NAMED.sub(_number, content.strip()), parser)
     except (etree.XMLSyntaxError, ValueError):
         return None
     if top is None or etree.QName(top).localname not in ("rss", "feed", "RDF"):
@@ -36,6 +40,11 @@ def inside(entry: etree._Element, *names: str) -> str:
             if text := "".join(part.itertext(etree.Element)).strip():
                 return text
     return ""
+
+
+def _number(name: re.Match[bytes]) -> bytes:
+    signs = html5.get(f"{name[1].decode()};", "")
+    return "".join(f"&#{ord(c)};" for c in signs).encode() or name[0]
 
 
 def when(text: str) -> float | None:

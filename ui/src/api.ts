@@ -9,6 +9,8 @@ export interface Run {
   id: string;
   created: number;
   idea: string;
+  links?: string[];
+  own_links?: string[];
   state: string;
   note: string;
   kind?: "post" | "topics"; // a search for topics is a run too, with steps to look at
@@ -258,7 +260,8 @@ export const useStatus = () =>
 
 export const useToday = () => useQuery({ queryKey: ["today"], queryFn: get<Today>("/today") });
 
-/** The profile, and a way to change only a part of it. */
+/** The profile, and a way to change only a part of it. What this window showed before goes along,
+ * so that a change of another window is not lost. */
 export function useProfile() {
   const client = useQueryClient();
   const { data: profile, error } = useQuery({ queryKey: ["profile"], queryFn: get<Profile>("/profile") });
@@ -266,8 +269,9 @@ export function useProfile() {
   const [busy, setBusy] = useState(false);
   async function save(changes: Partial<Profile>): Promise<boolean> {
     setBusy(true);
+    const was = profile && Object.fromEntries(Object.keys(changes).map((name) => [name, profile[name as keyof Profile]]));
     try {
-      client.setQueryData(["profile"], await call<Profile>("PUT", "/profile", changes));
+      client.setQueryData(["profile"], await call<Profile>("PUT", "/profile", { ...changes, was }));
       for (const key of ["today", "post", "repeats"]) void client.invalidateQueries({ queryKey: [key] });
       setProblem("");
       return true;

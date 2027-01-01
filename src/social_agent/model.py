@@ -10,7 +10,8 @@ from pydantic import BaseModel, ValidationError
 
 WINDOW = 16_384  # tokens a model can see at once, with its answer
 MAX_ANSWER = 1_500  # stops a model that keeps writing without end
-CIRCLE = 200  # characters. When the same ones come again, the answer is ended
+CIRCLE = 200  # characters. When the same ones come too often, the answer is ended
+MAX_SAME = 4  # times. Three versions of one long sentence are fine
 MAX_PROMPT = 40_000  # characters. Text full of numbers takes one token for about 2.7 of them
 
 
@@ -137,7 +138,8 @@ class OllamaModel:
             except (ValueError, KeyError, TypeError, AttributeError) as e:
                 raise ModelError("Ollama gave an answer that could not be read") from e
             self._show(call)
-            if call.answer.find(call.answer[-CIRCLE:]) < len(call.answer) - CIRCLE:
+            end = call.answer[-CIRCLE:]
+            if len(end) == CIRCLE and call.answer.count(end) > MAX_SAME:
                 raise _Circle
         if not data.get("done"):
             raise ModelError("The answer stopped in the middle")

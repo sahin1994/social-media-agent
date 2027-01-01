@@ -40,7 +40,7 @@ The first time you open Today on a day, the agent reads your places: blogs and n
 - **The places learn nothing about you.** The agent asks each one only for what is new there. Your topics, posts and notes are never sent.
 - **A headline is not your opinion.** A post that starts from a topic has the page as its source. The question is asked first, and only your answer counts as your words. Your own repo is the exception: what it plainly shows can be said as "I", and the web is not searched for it.
 - **A note is only a beginning.** "Write this" puts its text in the idea field. You take out what others wrote. The note itself is never a source.
-- **Nothing comes back.** A topic you have seen is not shown again. Repos and notes can return after a week if something changed.
+- **Nothing comes back.** A page you have seen as a topic is not shown again. Repos and notes can return after a week if something changed.
 - **You wrote about this before.** While you type an idea, code compares it with your old posts and with those you approved here. It is only a hint.
 
 Tick up to three old posts that sound like you. The model sees only how they begin and end, and leaves out those about the same thing, because a small model copies what it reads. A sentence that still comes from an old post is sent back once, and named if it stays.

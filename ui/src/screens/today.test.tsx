@@ -99,9 +99,9 @@ it("saves the voice one change at a time", async () => {
   const user = open("/voice");
   const add = await screen.findByLabelText("Add a topic");
   await user.type(add, "Small models{Enter}");
-  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { topics: ["AI agents", "Small models"] } });
+  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { topics: ["AI agents", "Small models"], was: { topics: ["AI agents"] } } });
   await user.click(screen.getByRole("button", { name: "Remove Acme" }));
-  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { never_mention: [] } });
+  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { never_mention: [], was: { never_mention: ["Acme"] } } });
 });
 
 it("lets three old posts set the voice", async () => {
@@ -118,7 +118,7 @@ it("lets three old posts set the voice", async () => {
 it("adds and removes places", async () => {
   const user = open("/settings");
   await user.click(await screen.findByRole("button", { name: "Add arXiv: language (cs.CL)" }));
-  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { places: [...profile().places, { kind: "papers", where: "cs.CL" }] } });
+  expect(app.sent.at(-1)).toEqual({ method: "PUT", path: "/profile", body: { places: [...profile().places, { kind: "papers", where: "cs.CL" }], was: { places: profile().places } } });
   await user.selectOptions(screen.getByLabelText("Kind of place"), "repo");
   await user.type(screen.getByLabelText("Where it is"), "me/judge{Enter}");
   expect((app.sent.at(-1)!.body as { places: unknown[] }).places.at(-1)).toEqual({ kind: "repo", where: "me/judge" });
@@ -136,4 +136,24 @@ it("puts a topic with a question first", async () => {
   open("/");
   await screen.findByText("Asked about");
   expect(screen.getAllByRole("heading", { level: 3 }).slice(0, 2).map((h) => h.textContent)).toEqual(["Asked about", "Agents repeat fixes again"]);
+});
+
+it("says why topics have no question", async () => {
+  answers({ "/today": today({ search: { ...today().search!, note: "The model gave no answer" } }) });
+  open("/");
+  expect(await screen.findByText("The model gave no answer")).toBeTruthy();
+});
+
+it("offers to look again when the first search could not start", async () => {
+  app.answer = (path, body) => path === "/today" ? (body === undefined ? [200, today({ search: null, topics: [], stale: true })] : [503, { problem: "No model" }]) : undefined;
+  open("/");
+  expect(await screen.findByText("No model")).toBeTruthy();
+  expect(screen.queryByText("Looking for topics")).toBeNull();
+  expect(screen.getByRole("button", { name: "Look again" })).toBeTruthy();
+});
+
+it("names a post by its link when there is no idea", async () => {
+  answers({ "/posts": [{ ...app.now.run, idea: "", links: ["https://gone.example.com/x"], doing: "failed" }] });
+  open("/posts");
+  expect(await screen.findByRole("button", { name: 'Delete "https://gone.example.com/x"' })).toBeTruthy();
 });
