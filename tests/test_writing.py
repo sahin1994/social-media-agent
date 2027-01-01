@@ -264,3 +264,34 @@ def test_a_second_draft_that_is_worse_is_not_used():
     worse = GOOD.model_copy(update={"body": "See https://a.com #AI"})
     (draft, problems), _ = write(bad, worse)
     assert (draft.body, problems) == ("Look here #AI", ["It has hashtags"])
+
+
+def test_the_model_is_told_whose_work_a_source_is():
+    mine = source("text", id="mine")
+    notes = [
+        *NOTES,
+        Note(source_id="mine", quotes=[Quote(text="It counts.", source_id="mine", page=None)]),
+    ]
+    model = Scripted(Questions(questions=["One?"]), GOOD)
+    write_questions("Agents", notes, [*SOURCES, mine], model, own={"mine"})
+    write_draft("Agents", ["I saw it."], notes, [*SOURCES, mine], Profile(), model, own={"mine"})
+    for prompt in model.prompts:
+        theirs, own = prompt.split("<source>")[1:3]
+        assert "Made by: other people" in theirs
+        assert "Made by: the person" in own
+
+
+def test_a_question_about_something_the_person_never_said_is_dropped():
+    asked = ["You mentioned a tool, why did you build it?", "As you said, was it hard?", "One?"]
+    model = Scripted(Questions(questions=asked), Questions(questions=asked[:2]))
+    assert write_questions("Agents", NOTES, SOURCES, model) == ["One?"]
+    assert write_questions("Agents", NOTES, SOURCES, model) == PLAIN_QUESTIONS
+
+
+def test_a_draft_gets_only_as_many_facts_as_fit_a_post():
+    long = [Quote(text=f"Fact {i} " + "x" * 300, source_id="study", page=None) for i in range(40)]
+    model = Scripted(GOOD)
+    notes = [Note(source_id="study", quotes=[q]) for q in long]
+    write_draft("Agents", ["I saw it."], notes, SOURCES, Profile(), model)
+    assert "Fact 0 " in model.prompts[0]
+    assert model.prompts[0].count("Fact ") < 10

@@ -371,7 +371,7 @@ class Agent:
         claims = claims_of(request.text, post.claims)
         said = [*state["answers"], *post.typed]
         notes, sources = self._noted(state)
-        own = {p["id"] for p in state.get("kept", []) if p["own"]}
+        own = _own(state)
         suggestion = Suggestion(id=token_hex(6), request=request)
         self._keep_suggestion(run_id, suggestion)
         asked = request.model_dump(exclude={"text", "shown"}, exclude_defaults=True)
@@ -703,7 +703,7 @@ class Agent:
         why = "Only you know what you saw and think"
         with self._step(state, "Write questions", "AI model", why) as step:
             notes, sources = self._noted(state)
-            questions = write_questions(state["idea"], notes, sources, self.model)
+            questions = write_questions(state["idea"], notes, sources, self.model, _own(state))
             # The question that made the person choose the topic comes first
             topic = self.store.topic_of(state["run_id"])
             first = [topic.topic["question"]] if topic and topic.topic["question"] else []
@@ -736,7 +736,13 @@ class Agent:
         why = "From your answers and the notes only"
         with self._step(state, "Write the draft", "AI model", why, state["answers"]) as step:
             draft, problems = write_draft(
-                state["idea"], state["answers"], notes, sources, self.profile, self.model
+                state["idea"],
+                state["answers"],
+                notes,
+                sources,
+                self.profile,
+                self.model,
+                _own(state),
             )
             step.output = {**draft.model_dump(), "problems": problems}
         opening = draft.openings[0]
@@ -935,6 +941,11 @@ def _check_links(links: Sequence[str], room: int) -> None:
             check_address(link)
         except SourceBlocked as e:
             raise ReplyError(f"{link}: {e.reason}") from e
+
+
+def _own(state: RunState) -> set[str]:
+    """The sources that the person made."""
+    return {p["id"] for p in state.get("kept", []) if p["own"]}
 
 
 def _words(state: RunState, said: Sequence[str]) -> Source:
