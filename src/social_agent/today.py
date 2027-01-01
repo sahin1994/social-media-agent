@@ -13,6 +13,7 @@ DAY = 24 * 3600
 SHOWN_DAYS = 14  # earlier topics and the counts go back so far
 MAX_EARLIER = 10
 KEPT_SEARCHES = 10  # their steps. The topics themselves are kept longer
+ABOUT = 160  # characters of the changes in a repo that become the idea
 JUST_MADE = 10  # seconds. A search is made first, and begins a moment later
 _ONE_AT_A_TIME = "0"  # no run has this number
 _MISSING = {
@@ -75,12 +76,22 @@ def start(agent: Agent, topic_id: int, idea: str = "") -> str:
                 raise ReplyError("Write the idea in your own words. A note is not used as it is")
             run_id = agent.new(idea)
         elif topic["kind"] == "repo":
-            about = f"{topic['title']}: {topic['text']}"[:MAX_IDEA]
+            about = f"{topic['title']}: {_beginning(topic['text'])}"
             run_id = agent.new(idea or about, [], [url, f"{url}/commits"], own_idea=bool(idea))
         else:
             run_id = agent.new(idea or topic["title"], [url], own_idea=bool(idea))
         store.mark_topic(topic_id, "written", run_id)
         return run_id
+
+
+def _beginning(changes: str) -> str:
+    """The newest changes of a repo. All of them are on the page that is read."""
+    about = ""
+    for change in changes.split(". "):
+        if about and len(about) + len(change) > ABOUT:
+            break
+        about += f". {change}" if about else change
+    return about.rstrip(".")[:MAX_IDEA]
 
 
 def turn_down(agent: Agent, topic_id: int, is_down: bool = True) -> None:

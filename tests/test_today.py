@@ -206,6 +206,13 @@ def test_an_own_repo_is_read_with_its_changes(build):
     assert "<" not in changes.pages[0].text
 
 
+def test_the_idea_of_a_repo_is_not_the_whole_list_of_changes():
+    changes = [f"Say what change {n} was for and why" for n in range(30)]
+    short = today._beginning(". ".join(changes) + ".")
+    assert short == ". ".join(changes[:4])
+    assert today._beginning("One") == "One"
+
+
 def test_a_note_is_no_source_and_its_words_are_chosen_by_the_person(build, tmp_path):
     (tmp_path / "notes").mkdir()
     (tmp_path / "notes" / "a.md").write_text("# Agents at work\n\nI saw it last week.")
