@@ -9,7 +9,7 @@ import { keepTyping, keptTyping } from "../editor/typing";
 import { Versions } from "../editor/versions";
 import { Icon } from "../icons";
 import { Problem, Title } from "../parts";
-import { count, readable } from "../text";
+import { count, firstLine, readable } from "../text";
 import { AgentNow, PostHeader, usePostFrame } from "./post";
 
 const ALWAYS: How[] = ["shorter", "plainer", "ask"];
@@ -22,7 +22,7 @@ export function DraftScreen() {
     <>
       <PostHeader />
       <div className="width stack">
-        <Title>{post.run.idea}</Title>
+        <Title>{firstLine(post.run.idea)}</Title>
         <AgentNow />
         {running && <div className="writing live" aria-label="The draft while it is written">{readable(live)}</div>}
       </div>
@@ -128,7 +128,7 @@ function Review({ draft }: { draft: Draft }) {
       </PostHeader>
       <div className="width stack">
         <div>
-          <Title>{post.run.idea}</Title>
+          <Title>{firstLine(post.run.idea)}</Title>
           <p className="lead" style={length > max ? { color: "var(--wrong-ink)" } : undefined}>
             LinkedIn post, {length} characters{length > max ? `. Aim for less than ${max}` : ""}. Type in it, or click a sentence to see where it comes from and to change it.
           </p>

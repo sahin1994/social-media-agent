@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { Problem, Title } from "../parts";
 import { KINDS, placeName } from "../places";
 import { Repeats } from "../repeats";
-import { ago, count, day, ideaAndLinks, isRepo } from "../text";
+import { ago, count, day, firstLine, ideaAndLinks, isRepo } from "../text";
 
 export function TodayScreen() {
   const { data, error } = useToday();
@@ -277,7 +277,7 @@ function Waiting() {
         {waiting.slice(0, 3).map((p) => (
           <li key={p.id}>
             <Link to={`/posts/${p.id}`}>
-              <strong className="said">{p.idea}</strong>
+              <strong className="said">{firstLine(p.idea)}</strong>
               <span className="row"><Icon name="pen" size={15} />{p.state === "in review" ? "A draft to review" : "Questions to answer"}</span>
             </Link>
           </li>
