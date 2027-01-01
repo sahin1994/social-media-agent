@@ -126,6 +126,8 @@ Two posts were made in the app with `ornith:9b` and real web searches, on a Mac 
 - A version can sound a little more certain than its source and still be marked as fitting. "Delivers the same results at 10-30x lower cost" passed once. Read it before you take it.
 - A true rewrite is sometimes marked "Look at this one", for example after leaving out one small word.
 
+An independent review of Today and Your voice by a second AI model found one serious problem, a profile of the version before that could not be opened, four important ones and a list of small ones. The serious and important ones and most of the small ones are fixed, each with a test that failed before. What is left stands at the end of [the plan](plans/05-voice-and-topics.md).
+
 An independent review of the editor by a second AI model found 12 problems. The worst: a question that was rewritten into a claim was shown as fine without a check. Eleven are fixed, each with a test that failed before. One is left: after a crash or a full disk in the middle of a decision, the next click repeats the old decision.
 
 An independent review of the first version by a second AI model found 20 problems, among them typed answers that were lost when another screen was opened. All but one small one were fixed, most of them with a test that failed before.
