@@ -1,6 +1,6 @@
 # The web app
 
-This is part 3 of the [build plan](build-plan.md): the same agent as [on the command line](agent.md), with screens. Both use the same posts, so you can start in one and carry on in the other.
+These are parts 3 and 4 of the [build plan](build-plan.md): the same agent as [on the command line](agent.md), with screens. Both use the same posts, so you can start in one and carry on in the other.
 
 ![Draft and check in the app](screens/app-draft.png)
 
@@ -21,13 +21,27 @@ The browser opens at `http://127.0.0.1:8060`. Another port: `--port 9000`. Web s
 
 | Screen | What you do there |
 |---|---|
+| Today | See up to five topics from your places, each with a question for you. Write one, or say it is not for you. Or start from your own idea, a link or a repo |
 | New post | Write one sentence. Add pages to read, or your own pages and repos, if you like |
 | Research | Watch the agent search, read and take notes. Pause it, stop it, carry on |
 | Questions | Answer two or three questions. What you type is saved while you type |
 | Draft and check | Type in the post itself. Each sentence has the color of its result, with the quote next to it. Settle what is open, ask for new versions of a sentence or the whole post, choose another opening, go back to any version |
 | Publish | Read the whole text once more, choose where the sources stand, approve, copy. You post it on LinkedIn yourself |
+| Your voice | Your topics, your writing rules, posts you wrote before, and the names you never want to mention |
 | Agent activity | Open every step: why it happened, what went in, what came out, how long it took, what was sent and where |
-| Settings | The model, web search, private names, light or night |
+| Settings | The model, web search, the places it reads for topics, light or night |
+
+## Today and your voice
+
+The first time you open Today on a day, the agent reads your places: blogs and news sites, lists of papers, your GitHub repos, folders with notes. Code compares everything new with your topics. Only the best matches go to the model, and it picks up to five and writes one question for each.
+
+- **The places learn nothing about you.** The agent asks each one only for what is new there. Your topics, posts and notes are never sent.
+- **A headline is not your opinion.** A post that starts from a topic has the page as its source. The question is asked first, and only your answer counts as your words. Your own repo is the exception: what it plainly shows can be said as "I".
+- **A note is only a beginning.** "Write this" puts its text in the idea field. You take out what others wrote. The note itself is never a source.
+- **Nothing comes back.** A topic you have seen is not shown again. Repos and notes can return after a week if something changed.
+- **You wrote about this before.** While you type an idea, code compares it with your old posts and with those you approved here. It is only a hint.
+
+Tick up to three old posts that sound like you. The model sees only how they begin and end, and leaves out those about the same thing, because a small model copies what it reads. A sentence that still comes from an old post is sent back once, and named if it stays.
 
 ## The editor
 
@@ -82,7 +96,17 @@ flowchart LR
 
 Run `uv run social-agent app --no-browser` and, in a second window, `npm --prefix ui run dev`. Tests: `npm --prefix ui test` and `npm --prefix ui run check`.
 
-## What the trial showed
+## What the trials showed
+
+**Topics and voice** were tried with `ornith:9b`, real places and the builder's own posts.
+
+- Seven places with 320 new things were read in about 4 seconds, 21 fit the topics, and the model needed about half a minute to choose five. At first it listed everything it saw and two topics were left. Now it fills a form with one place for each topic.
+- Three searches in a row gave fifteen different topics. One came without a question, because the question the model wrote did not pass the checks.
+- The warning found 16 of 18 ideas that repeat an old post, and was wrong for 1 of 16 others. It was tuned on these posts, so expect less on yours.
+- 20 drafts for a person who answered nothing: no invented experience. One said "we" for people in general, and that is marked in the app.
+- Ten ideas were written with and without the old posts. The drafts are clearly different, and none copied an old post. Whether they sound more like the person is for the person to say: `uv run python -m evals.voice pairs` makes a page that hides which is which.
+
+**The first version**
 
 Two posts were made in the app with `ornith:9b` and real web searches, on a Mac with an M5 Pro. The first went from the idea to the copied text, and the agent worked for a little over three minutes in all. The second was used to try stop, pause, carry on, edit and undo. Both were trials by the builder. Nobody who does not know the code has tried it yet.
 

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Which one sounds like you?</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 1100px; margin: 0 auto; padding: 32px 20px; font: 17px/1.55 system-ui, sans-serif; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .two p { padding: 20px; border: 1px solid; border-radius: 8px; white-space: pre-line; }
+  button { min-height: 44px; padding: 8px 18px; font: inherit; }
+</style>
+<h1>Which one sounds like you?</h1>
+<p id="where" role="status"></p>
+<h2 id="idea"></h2>
+<div class="two">
+  <div><p id="left"></p><button data-pick="0">This one</button></div>
+  <div><p id="right"></p><button data-pick="1">This one</button></div>
+</div>
+<p><button data-pick="2">No difference</button></p>
+<script>
+  const pairs = PAIRS;
+  const picks = [];
+  const put = (id, text) => { document.getElementById(id).textContent = text; };
+  function show() {
+    const pair = pairs[picks.length];
+    if (pair) {
+      put("where", `Pair ${picks.length + 1} of ${pairs.length}`);
+      put("idea", pair.idea);
+      put("left", pair[pair.order[0]].text);
+      put("right", pair[pair.order[1]].text);
+      return;
+    }
+    const count = (kind) => picks.filter((p) => p === kind).length;
+    document.querySelectorAll("h2, .two, button").forEach((e) => e.remove());
+    put("where", `With your voice: ${count("with")}. Without it: ${count("without")}. No difference: ${count("same")}.`);
+  }
+  document.addEventListener("click", (event) => {
+    const pick = event.target.dataset?.pick;
+    if (pick === undefined) return;
+    picks.push(pairs[picks.length].order[pick] ?? "same");
+    show();
+    scrollTo(0, 0);
+  });
+  show();
+</script>
+</html>

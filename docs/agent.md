@@ -15,14 +15,16 @@ The agent reads the pages, asks you two or three questions, writes a draft and c
 
 | Command | What it does |
 |---|---|
-| `new "IDEA"` | Starts a post. `--link` gives a page to read, `--mine` gives your own page or repo |
+| `new "IDEA"` | Starts a post. `--link` gives a page to read, `--mine` gives your own page or repo. With a link, the idea can be left out |
+| `today` | Finds topics at your places, once a day. `--again` looks once more |
+| `new --topic N` | Starts a post from a topic |
 | `app` | Opens the [web app](web-app.md) |
 | `continue [ID]` | Carries on, also after a crash or Ctrl+C |
 | `runs`, `show ID` | Lists posts, shows one |
 | `steps ID [NUMBER]` | Shows what the agent did, what it sent and where, or one step in full |
 | `delete ID` | Deletes a post with its sources, steps and searches |
 | `search start`, `search stop` | The search service. It runs in Docker on your computer |
-| `profile` | Shows where your writing rules, sample posts and private names are kept |
+| `profile` | Shows the file with your topics, rules, old posts, places and private names |
 
 Without the search service the agent uses only your links and your words. Everything is kept in `~/.social-media-agent`.
 
@@ -70,6 +72,7 @@ You see up to three versions with their results. A number takes one, Enter keeps
 ## What leaves your computer
 
 - The words of a search. For a claim that no source speaks about, this is the whole sentence from your draft.
+- The addresses of the places you chose for topics. They are asked only for what is new. A folder is read on your computer.
 - The addresses of pages. Each one is listed in the step that opened it, but not the further addresses a site leads to.
 - Names on your "never mention" list are never searched, and they stop the approval until you allow them. Other spellings such as `#AcmeCorp` or `Acme's` are found too. A name inside one small word, such as `acmecorp` for "Acme", is not, so add that spelling to the list.
 - The model runs on your computer. LangGraph's tracing service is switched off in the code.

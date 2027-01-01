@@ -7,7 +7,7 @@ The [design](design.md) says what the product does. This page says in what order
 | 1. Claim test | We know which local model can judge claims, with scores | [Done](plans/01-claim-test.md) |
 | 2. Agent without a screen | One command turns a topic into a checked draft | [Done](plans/02-agent.md), see [the guide](agent.md) |
 | 3. Web app | Questions, draft, claims, copy to LinkedIn, Agent activity | [Done](plans/03-web-app.md), then a [new editor](plans/04-editor.md), see [the guide](web-app.md) |
-| 4. Topics and voice | Today and Your voice work from real sources | [In work](plans/05-voice-and-topics.md) |
+| 4. Topics and voice | Today and Your voice work from real sources | [Built](plans/05-voice-and-topics.md), see [Today and your voice](web-app.md#today-and-your-voice) |
 | 5. Direct LinkedIn posting | One approved test post is published once | After part 3 |
 | 6. Release | Hidden test, demo mode, fresh install | Last |
 
@@ -45,6 +45,8 @@ The [design](design.md) says what the product does. This page says in what order
 **Done when** a person who has not seen the code can go from an idea to a copied post, and can open every step on the way.
 
 ## 4. Topics and voice
+
+**Built 2027-01-01** ([what the trials showed](web-app.md#what-the-trials-showed)). Two points are open and need a person and time: the blind voice comparison, and two weeks of topic picks. The app counts the picks.
 
 - Today: news feeds, arXiv, GitHub repos and chosen folders.
 - Your voice: sample posts, rules and the "never mention" list.

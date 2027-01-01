@@ -55,7 +55,16 @@ def pairs(profile: Profile) -> None:
         found.append({"idea": idea["idea"], "order": order, "with": with_voice, "without": without})
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "pairs.json").write_text(json.dumps(found, indent=1, ensure_ascii=False) + "\n")
-    print(f"Saved in {DATA}")
+    show()
+
+
+def show() -> None:
+    """The page to compare the saved pairs. It tells which is which only at the end."""
+    found = json.loads((DATA / "pairs.json").read_text())
+    page = (HERE / "voice_page.html").read_text()
+    data = json.dumps(found, ensure_ascii=False).replace("<", "\\u003c")  # text is never page code
+    (DATA / "compare.html").write_text(page.replace("PAIRS", data))
+    print(f"Open {DATA / 'compare.html'}")
 
 
 def silent(profile: Profile) -> None:
