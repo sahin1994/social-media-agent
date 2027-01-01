@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from social_agent.check import Check, Verdict, check_claim
 from social_agent.claims import Claim, check, split_draft, sure_kind, with_context
@@ -96,7 +96,14 @@ class Suggestion(BaseModel):
 class Versions(BaseModel):
     example: ClassVar[str] = '{"versions": ["...", "...", "..."]}'
 
-    versions: list[str]
+    # Only asked of the model: an answer with fewer texts can still be used
+    versions: list[str] = Field(
+        json_schema_extra={
+            "minItems": VERSIONS,
+            "maxItems": VERSIONS,
+            "items": {"type": "string", "minLength": 10},
+        }
+    )
 
 
 class NewSentence(BaseModel):

@@ -103,6 +103,13 @@ def test_without_a_useful_version_it_is_tried_once_more_and_then_it_is_an_error(
         ask(request(), Versions(versions=[""]), Versions(versions=[]))
 
 
+def test_the_model_is_made_to_write_three_real_texts():
+    """A small model once answered with one empty text, twice."""
+    form = Versions.model_json_schema()["properties"]["versions"]
+    assert form["minItems"] == form["maxItems"] == 3
+    assert form["items"]["minLength"] > 1
+
+
 def test_long_dashes_and_missing_ends_are_cleaned():
     [change], _ = ask(request(), Versions(versions=["errors could spread \u2014 slowly"]))
     assert texts(change) == ["Errors could spread, slowly."]

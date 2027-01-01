@@ -8,9 +8,9 @@ An AI agent that finds topics, reads the sources, asks what you think, and write
 
 It runs on your own computer with a small open model. No account, no keys, no cost.
 
-![A topic becomes a draft, each sentence gets the color of its check, and a wrong one is written again to match its source](docs/images/demo.gif)
+![A sentence says 9% where the study says 19%. The app marks it, writes a version that matches the source, and the sentence turns green](docs/images/demo.gif)
 
-*The app at work. The answers in this example are made up, and the study is real.*
+*The app at work, without the waiting. The study is real, the personal answers are made up, and I put in the wrong number on purpose.*
 
 **On this page:** [why](#why-i-built-it) | [how it works](#how-it-works) | [results](#results) | [try it](#try-it) | [what is inside](#what-is-inside) | [limits](#limits)
 
@@ -81,7 +81,7 @@ The browser opens at `http://127.0.0.1:8060`. Start with an idea and a link, for
 - **Agent:** Python, LangGraph, Pydantic, Ollama
 - **Reading:** Trafilatura for pages, pypdfium2 for PDFs, SearXNG for search
 - **App:** FastAPI, React, TypeScript, Tiptap, SQLite
-- **Tests:** 879 in Python and 103 for the screens. They need no model, internet or Docker
+- **Tests:** 880 in Python and 103 for the screens. They need no model, internet or Docker
 - **Evaluation:** claims, own words, disagreeing sources and voice, each [repeatable with one command](docs/results.md#repeat-the-tests)
 
 Each tool was chosen after a test on the same pages and searches. Sometimes the simpler one won: a plain page reader was as good as one with a full browser, in less than half the time. [Decisions and numbers](docs/decisions.md).
