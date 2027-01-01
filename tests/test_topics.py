@@ -130,13 +130,22 @@ def test_wrong_and_repeated_numbers_are_dropped():
     assert [(t.title, t.question) for t in chosen] == [("Agents B", "How?")]
 
 
-@pytest.mark.parametrize(("kinds", "most"), [(1, 5), (2, 3), (3, 2)])
+@pytest.mark.parametrize(("kinds", "most"), [(1, 5), (2, 4), (3, 3)])
 def test_at_most_five_and_not_all_of_one_kind(kinds, most):
     others = [item("Agents in the news", kind="news"), item("What changed in agents", kind="repo")]
     found = matches(*[item(f"Agents {i}") for i in range(9)], *others[: kinds - 1])
     chosen = choose(found, Profile(), Chooser(*[(i + 1, "Why?") for i in range(len(found))]))
-    assert len(chosen) <= 5
+    assert len(chosen) == 5
     assert sum(t.kind == "papers" for t in chosen) == most
+
+
+def test_kinds_take_turns_when_there_is_enough_of_each():
+    news = [item(f"Agents in the news {i}", kind="news") for i in range(5)]
+    found = matches(*[item(f"Agents {i}") for i in range(5)], *news, item("My agents", kind="repo"))
+    brain = Chooser(*[(i + 1, "Why?") for i in range(len(found))])
+    kinds = [t.kind for t in choose(found, Profile(), brain)]
+    assert sorted(kinds) == ["news", "news", "papers", "papers", "repo"]
+    assert "Choose 2 of these papers:" in brain.prompts[0]
 
 
 @pytest.mark.parametrize("brain", [Chooser(), Chooser((99, "Why?"))])
