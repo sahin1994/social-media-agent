@@ -56,10 +56,10 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `OldPost(text, day="", voice=False)`, `Place(kind: "news"|"papers"|"repo"|"folder", where)`, `Profile(topics, rules, posts, places, never_mention)`, `Profile.samples -> list[str]` (the ticked posts), `change_profile(path, changes) -> Profile` (one at a time, only the named parts change). `GET` and `PUT /api/profile` instead of `/api/names`.
 
-- [ ] Bold letters made of special signs, as LinkedIn posts often have, are saved as normal letters
-- [ ] At most 3 posts are ticked. Empty and double entries are dropped
-- [ ] A change of the topics keeps private names that another window just added
-- [ ] A place is checked when it is saved: address, arXiv subject, `owner/name`, folder that exists
+- [x] Bold letters made of special signs, as LinkedIn posts often have, are saved as normal letters
+- [x] At most 3 posts are ticked. Empty and double entries are dropped
+- [x] A change of the topics keeps private names that another window just added
+- [x] A place is checked when it is saved: address, arXiv subject, `owner/name`, folder that exists
 
 ### 2. Writing in the person's voice
 
@@ -67,9 +67,9 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `write_draft` uses the ticked posts. `_problems` also finds emojis and a row of words copied from an old post.
 
-- [ ] A sentence from an old post is sent back once, and named if it stays
-- [ ] An experience from an old post is not "Your words" in the claim check
-- [ ] Real model: the same ideas with and without the posts, read side by side
+- [x] A sentence from an old post is sent back once, and named if it stays
+- [x] An experience from an old post is not "Your words" in the claim check
+- [x] Real model: the same ideas with and without the posts, read side by side
 
 ### 3. Starting without an own idea
 
@@ -77,9 +77,9 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `Run.own_idea: bool`, `Run.kind: "post"|"topics"`. `Agent.new(idea, links, own_links, own_idea=True)`. With a link and no idea, the title of the page becomes the subject.
 
-- [ ] A headline does not count as the person's words, also in later checks
-- [ ] A link that cannot be read and no idea: the run says so and ends
-- [ ] A database from before gets the new columns, and its posts stay as they are
+- [x] A headline does not count as the person's words, also in later checks
+- [x] A link that cannot be read and no idea: the run says so and ends
+- [x] A database from before gets the new columns, and its posts stay as they are
 
 ### 4. Reading the places
 
@@ -87,10 +87,10 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `Item(kind, title, url, text, at, place)`, `read_place(place, client, sent) -> list[Item]`, which raises `SourceBlocked` with the reason.
 
-- [ ] RSS, Atom, the old RDF form, the paper list, a repo's changes and a folder
-- [ ] An address of a normal page is followed once to the feed it names
-- [ ] Items older than 14 days are left out, and an item without a date is kept last
-- [ ] Folder: `.md` and `.txt`, changed in the last 14 days, no hidden files, no links out of the folder
+- [x] RSS, Atom, the old RDF form, the paper list, a repo's changes and a folder
+- [x] An address of a normal page is followed once to the feed it names
+- [x] Items older than 14 days are left out, and an item without a date is kept last
+- [x] Folder: `.md` and `.txt`, changed in the last 14 days, no hidden files, no links out of the folder
 
 ### 5. Choosing topics
 
@@ -98,9 +98,9 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `best_matches(items, profile, seen) -> list[Match]`, `choose(matches, profile, model) -> list[Topic]`, `repeats(idea, posts) -> list[Repeat]`, `Topic(kind, title, url, place, at, fits, question, close_to)`.
 
-- [ ] At most 5, at most 2 of one kind, never one that was shown before
-- [ ] A number the model made up is dropped, and so is a question that is no question
-- [ ] The warning finds the same point in other words, and stays quiet for another point about agents
+- [x] At most 5, the kinds take turns so that no kind fills the list, never one that was shown before
+- [x] A number the model made up is dropped, and so is a question that is no question
+- [x] The warning finds the same point in other words, and stays quiet for another point about agents
 
 ### 6. Today as a run
 
@@ -108,25 +108,34 @@ Each line gets a test in the task that owns the code.
 
 **Gives:** `Agent.find_topics()`, `Store.keep_topics / topics / mark_topic`, `GET /api/today`, `POST /api/today`, `POST /api/topics/{id}/start`, `DELETE /api/topics/{id}`, `POST /api/repeats`. Commands `today` and `new --topic N`.
 
-- [ ] Two windows start one search. Without asking, it runs once a day
-- [ ] Every place is a step with what was sent and what failed
-- [ ] Starting a topic makes a post with its page as the first source
-- [ ] How many topics were shown, written and turned down in 14 days is counted
+- [x] Two windows start one search. Without asking, it runs once a day
+- [x] Every place is a step with what was sent and what failed
+- [x] Starting a topic makes a post with its page as the first source
+- [x] How many topics were shown, written and turned down in 14 days is counted
 
 ### 7. The screens
 
 **Files:** `ui/src/screens/today.tsx`, `voice.tsx`, `settings.tsx`, `new-post.tsx`, `app.tsx`
 
-- [ ] Today: the start box for an idea, a link or a repo, the topics, what the search did, posts that wait
-- [ ] Your voice: topics, rules, old posts with a tick, private names
-- [ ] Settings: the places
-- [ ] The warning about an old post shows while typing, with the old post to open
-- [ ] Empty screens say what to do first. Keyboard, 375 wide, night
+- [x] Today: the start box for an idea, a link or a repo, the topics, what the search did, posts that wait
+- [x] Your voice: topics, rules, old posts with a tick, private names
+- [x] Settings: the places
+- [x] The warning about an old post shows while typing, with the old post to open
+- [x] Empty screens say what to do first. Keyboard, 375 wide, night
 
 ### 8. Scores and the last checks
 
 **Files:** new `evals/voice.py`
 
-- [ ] 10 pairs of drafts for the blind comparison, ready for the maintainer
-- [ ] 20 drafts with skipped answers and the voice switched on: no invented experience
+- [x] 10 pairs of drafts for the blind comparison, ready for the maintainer
+- [x] 20 drafts with skipped answers and the voice switched on: no invented experience
 - [ ] One independent review, one round of fixes, docs
+
+## Decided while building
+
+- **How a voice post is used.** Only its beginning and end, and not at all when it is about the same thing. Whole posts made the drafts long and copied.
+- **The kinds take turns.** A fixed limit for each kind left only two topics when the model picked badly.
+- **A form for the model.** It gets one place for each topic to choose. Without it, a small model went through the whole list.
+- **Turning a topic down can be undone.**
+- **A note needs the person's own words.** It opens as an idea to edit and is never used as it is.
+- **A post about the person's own repo does not search the web.** The model only searched for the name of the repo, found unrelated pages and lost a minute or more.
