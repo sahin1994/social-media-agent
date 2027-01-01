@@ -157,7 +157,8 @@ it("shows a long idea as a short title, with all of it below", async () => {
   const idea = `${"many words ".repeat(40)}\nand the end`;
   app.now = post({ run: { ...app.now.run, idea } });
   open("/posts/7/research");
-  const title = await screen.findByRole("heading", { level: 1 });
-  expect(title.textContent!.length).toBeLessThan(150);
-  expect(screen.getByText(/and the end/)).toBeTruthy();
+  expect(await screen.findByText(/and the end/)).toBeTruthy();
+  const title = screen.getByRole("heading", { level: 1 }).textContent!;
+  expect(title).toMatch(/^many words .* \.\.\.$/);
+  expect(title.length).toBeLessThan(150);
 });
