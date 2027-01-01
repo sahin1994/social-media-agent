@@ -1,5 +1,7 @@
+import sqlite3
 import stat
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 from helpers import source
@@ -66,3 +68,18 @@ def test_several_threads_can_write(store):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda i: store.save_source(run.id, source("t", id=str(i))), range(40)))
     assert len(store.sources(run.id, map(str, range(40)))) == 40
+
+
+def test_a_file_from_before_gets_the_new_columns(tmp_path):
+    file = tmp_path / "agent.db"
+    with closing(sqlite3.connect(file)) as db:
+        db.execute(
+            "CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, created REAL, idea TEXT, "
+            "links TEXT, own_links TEXT, state TEXT, note TEXT DEFAULT '', approved_text TEXT, "
+            "approved_at REAL)"
+        )
+        db.execute("INSERT INTO runs VALUES (1, 5, 'Old', '[]', '[]', 'approved', '', 'Text', 6)")
+        db.commit()
+    for _ in range(2):  # the second time there is nothing to add
+        [run] = Store(file).runs()
+    assert (run.idea, run.approved_text, run.own_idea) == ("Old", "Text", True)

@@ -493,3 +493,38 @@ def test_an_experience_from_an_old_post_is_not_what_the_person_said_now(build):
     waiting = agent.go_on(run, {"answers": ["It costs us time.", ""]})
     assert waiting.data["claims"][1]["text"] == "I saw it last week."
     assert waiting.data["claims"][1]["result"] == "Doesn't match"
+
+
+def own_claim(waiting):
+    return next(c for c in waiting.data["claims"] if c["text"] == "I saw it last week.")
+
+
+@pytest.mark.parametrize(("own", "result"), [(True, "Your words"), (False, "Doesn't match")])
+def test_a_headline_is_not_what_the_person_said(build, own, result):
+    agent = build(Brain())
+    run = agent.new("I saw it last week", [STUDY], own_idea=own)
+    agent.go_on(run)
+    waiting = agent.go_on(run, {"answers": ["It costs us time.", ""]})
+    assert own_claim(waiting)["result"] == result
+
+
+def test_a_link_is_enough_to_start(build):
+    agent = build(Brain())
+    run = agent.new("", [STUDY])
+    assert agent.go_on(run).kind == "answers"
+    assert agent.store.run(run).idea == "example.com/study"  # this page has no title
+    assert not agent.store.run(run).own_idea
+    assert agent.look(run)["run"]["idea"] == "example.com/study"
+
+
+def test_a_link_that_cannot_be_read_and_no_idea_ends_the_run(build):
+    agent = build(Brain())
+    run = agent.new("", ["https://example.com/gone"])
+    assert agent.go_on(run) is None
+    assert agent.doing(run) == "done"
+    assert "refused" in agent.store.run(run).note
+
+
+def test_without_an_idea_and_without_a_link_there_is_nothing_to_start(build):
+    with pytest.raises(ReplyError, match="empty"):
+        build(Brain()).new(" ")

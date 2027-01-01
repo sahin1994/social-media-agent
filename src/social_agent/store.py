@@ -6,7 +6,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS versions (
 CREATE TABLE IF NOT EXISTS suggestions (run_id INTEGER PRIMARY KEY, at REAL, suggestion TEXT);
 CREATE INDEX IF NOT EXISTS searches_at ON searches (at);
 """
+_NEW_COLUMNS = {  # of runs. A file from before gets them when it is opened
+    "kind": "TEXT DEFAULT 'post'",
+    "own_idea": "INTEGER DEFAULT 1",
+}
 
 
 class Busy(Exception):
@@ -51,7 +55,9 @@ class NoRun(KeyError):
 class Run(BaseModel):
     id: str
     created: float
+    kind: Literal["post", "topics"] = "post"
     idea: str
+    own_idea: bool = True  # the person's own words, and not a headline
     links: list[str]
     own_links: list[str]
     state: State
@@ -94,6 +100,11 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA secure_delete=ON")  # deleted text is overwritten in the file
         self._db.executescript(_TABLES)
+        there = {row["name"] for row in self._db.execute("PRAGMA table_info(runs)")}
+        for name, kind in _NEW_COLUMNS.items():
+            if name not in there:
+                with suppress(sqlite3.OperationalError):  # another window was faster
+                    self._db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
 
     def _do(self, sql: str, *values: Any) -> list[sqlite3.Row]:
         with self._lock:
@@ -138,11 +149,18 @@ class Store:
 
     # Runs
 
-    def new_run(self, idea: str, links: Iterable[str] = (), own_links: Iterable[str] = ()) -> Run:
+    def new_run(
+        self,
+        idea: str,
+        links: Iterable[str] = (),
+        own_links: Iterable[str] = (),
+        own_idea: bool = True,
+        kind: Literal["post", "topics"] = "post",
+    ) -> Run:
         [row] = self._do(
-            "INSERT INTO runs (created, idea, links, own_links, state) "
-            "VALUES (?, ?, ?, ?, 'researching') RETURNING *",
-            time.time(), idea, json.dumps(list(links)), json.dumps(list(own_links)),
+            "INSERT INTO runs (created, idea, links, own_links, own_idea, kind, state) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'researching') RETURNING *",
+            time.time(), idea, json.dumps(list(links)), json.dumps(list(own_links)), own_idea, kind,
         )  # fmt: skip
         return _run(row)
 
@@ -152,8 +170,13 @@ class Store:
             raise NoRun(id)
         return _run(rows[0])
 
-    def runs(self) -> list[Run]:
-        return [_run(row) for row in self._do("SELECT * FROM runs ORDER BY id DESC")]
+    def runs(self, kind: str = "post") -> list[Run]:
+        """The newest first."""
+        found = self._do("SELECT * FROM runs WHERE kind = ? ORDER BY id DESC", kind)
+        return [_run(row) for row in found]
+
+    def set_idea(self, id: str, idea: str) -> None:
+        self._do("UPDATE runs SET idea = ? WHERE id = ?", idea, id)
 
     def add_links(self, id: str, links: Iterable[str]) -> None:
         known = self.run(id).links

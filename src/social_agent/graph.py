@@ -72,6 +72,7 @@ MAX_SOURCES = 5
 MAX_PAGES = 12
 MAX_TURNS = 10
 MAX_IDEA = 2000  # characters
+MAX_TITLE = 300
 MAX_ANSWER = 3000
 _SUGGEST = "Suggest a change"  # the name of the step
 _NOT_WAITING = "The run is not waiting for you. Continue it first"
@@ -105,6 +106,7 @@ class RunState(TypedDict, total=False):
 
     run_id: str
     idea: str
+    own_idea: bool
     to_open: list[Page]
     to_read: list[Page]
     kept: list[Page]
@@ -158,16 +160,24 @@ class Agent:
         run_id = self.new(idea, links, own_links)
         return run_id, self.go_on(run_id)
 
-    def new(self, idea: str, links: Sequence[str] = (), own_links: Sequence[str] = ()) -> str:
-        """Save a run without working on it."""
-        if not idea.strip():
+    def new(
+        self,
+        idea: str,
+        links: Sequence[str] = (),
+        own_links: Sequence[str] = (),
+        own_idea: bool = True,
+    ) -> str:
+        """Save a run without working on it. Without an idea, the title of the first page is used.
+        `own_idea` is False for a headline: it does not count as the person's words."""
+        if not idea.strip() and not [*links, *own_links]:
             raise ReplyError("The idea is empty")
         _check_links([*links, *own_links], MAX_SOURCES)
         if len(idea) > MAX_IDEA:
             raise ReplyError(f"The idea is too long. At most {MAX_IDEA} characters can be used")
         own_links = list(dict.fromkeys(own_links))
         links = [link for link in dict.fromkeys(links) if link not in own_links]
-        return self.store.new_run(idea.strip(), links, own_links).id
+        own_idea = own_idea and bool(idea.strip())
+        return self.store.new_run(idea.strip(), links, own_links, own_idea).id
 
     def go_on(self, run_id: str, reply: dict[str, Any] | None = None) -> Waiting | None:
         """Answer what the run waits for, or carry on a run that was stopped."""
@@ -189,7 +199,9 @@ class Agent:
             given = None  # from the last finished step
         else:
             pages = [_page(u) for u in run.links] + [_page(u, own=True) for u in run.own_links]
-            given = {"run_id": run_id, "idea": run.idea, "to_open": pages}
+            given = {
+                "run_id": run_id, "idea": run.idea, "own_idea": run.own_idea, "to_open": pages,
+            }  # fmt: skip
         if run.state != "failed":
             self.store.set_state(run_id, run.state)  # the note of the last stop is old now
         try:
@@ -282,7 +294,7 @@ class Agent:
                 step.output = [c.model_dump(mode="json") for c in suggestion.changes]
             suggestion.state = "checking"
             self._keep_suggestion(run_id, suggestion)
-            words = words_of(state["idea"], said)
+            words = _words(state, said)
             mine = [s for s in sources if s.id in own]
             for change in suggestion.changes:
                 for i, version in enumerate(change.versions):
@@ -404,7 +416,7 @@ class Agent:
         graph.add_edge(START, "open_pages")
         graph.add_edge("open_pages", "take_notes")
         graph.add_conditional_edges(
-            "take_notes", _after_notes, ["take_notes", "decide", "wait_for_answers"]
+            "take_notes", _after_notes, ["take_notes", "decide", "wait_for_answers", END]
         )  # fmt: skip
         graph.add_conditional_edges(
             "decide", _after_decision, ["search_web", "open_pages", "decide", "ask"]
@@ -454,7 +466,14 @@ class Agent:
             sources, problems = self._fetch(state, pages, step)
             step.output = {"read": [s.title for s in sources], "blocked": problems}
         found = {s.id: s.title for s in sources}
+        idea = state["idea"] or next(iter(found.values()), "")[:MAX_TITLE]
+        if not idea:
+            self._to(state, "failed", f"The page could not be read. {'. '.join(problems)}")
+            return {"to_read": [], "failed": True}
+        if idea != state["idea"]:
+            self.store.set_idea(state["run_id"], idea)
         return {
+            "idea": idea,
             "in_a_row": 0,
             "to_open": [],
             "to_read": [{**p, "title": found[p["id"]]} for p in pages if p["id"] in found],
@@ -647,7 +666,7 @@ class Agent:
             return {}
         post = Post(**state["post"])
         claim = post.claims[index]
-        words = words_of(state["idea"], [*state["answers"], *post.typed])
+        words = _words(state, [*state["answers"], *post.typed])
         own = [p["id"] for p in state.get("kept", []) if p["own"]]
         kept = state.get("kept", [])
         opened, closed, more = list(state.get("opened", [])), list[str](), list[Page]()
@@ -822,7 +841,13 @@ def _check_links(links: Sequence[str], room: int) -> None:
             raise ReplyError(f"{link}: {e.reason}") from e
 
 
+def _words(state: RunState, said: Sequence[str]) -> Source:
+    return words_of(state["idea"] if state.get("own_idea", True) else "", said)
+
+
 def _after_notes(state: RunState) -> str:
+    if state.get("failed"):
+        return END
     if state["to_read"]:
         return "take_notes"
     # With questions there already, the person added a source
